@@ -1,0 +1,153 @@
+<h1 align="center">GeoloJS</h1>
+<p align="center">Procedural outcrops, fractured stone and gravel for <strong>Three.js</strong> · WebGPU &amp; WebGL 2</p>
+<p align="center"><a href="https://maxliebscher.github.io/GeoloJS/"><strong>Open the interactive field studies ↗</strong></a></p>
+
+[![Red sandstone, river cobbles and crushed aggregate](docs/media/sandstone.jpg)](https://maxliebscher.github.io/GeoloJS/)
+
+A red sandstone bed emerges from a hillside, breaks into slabs, rounds off in a creek and reappears as aggregate on a path. In **Section**, pull the detached slab out of the wall and slide it home again. Every point on the fresh fracture has a mate. Explore a thin shelf and a jointed pillar or switch to limestone for solution pockets and stepped benches and granite for rounded corestones.
+
+## Run locally
+
+Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8794/). Drag to orbit, scroll to zoom, use the crosshair to recenter and the play button for a short traverse. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit the optional sandstone scan. Start on a [shelf](http://127.0.0.1:8794/?form=shelf), [cut pillar](http://127.0.0.1:8794/?form=pillar&view=cut), [specimen group](http://127.0.0.1:8794/?view=stones) or [measured field edge](http://127.0.0.1:8794/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
+
+For a local installation run `npm pack` here, then `npm install /path/to/geolojs-0.2.0.tgz` in the consuming project. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+
+## One plan, three resolutions
+
+```js
+import { compile, sampleMask } from 'geolojs'
+
+const plan = {
+  seed: 42, rock: 'sandstone',
+  pieces: [
+    { id: 'fallen', kind: 'slab', x: -1, z: 2.4, size: [1.7, .31, .88],
+      yaw: .3, age: .04, weathering: .1, embed: .05, mask: true,
+      source: [-1, 1.26, 1.19], segments: 16 },
+    { id: 'washed', kind: 'pebble', x: 1.5, z: 3, size: [.21, .1, .17], transport: 1 }
+  ],
+  cliff: { form: 'wall', cut: false }
+}
+const result = compile({ ...plan, lod: 'near' })
+const { cells, objects, metrics } = result
+console.log(metrics, sampleMask(objects[0].mask, -1, 2.4))
+```
+
+All coordinates use local metres with Y up. Paths and polygons use [x, z]. Sizes and station coordinates use [x, y, z]. Angles are radians. Each object needs a unique string ID. Form, fracture, scattering, patina and tooling use independent deterministic streams. A standard piece uses 320 triangles at `near`, 110 at `mid` and 42 at `far`. Each refinement retains the preceding vertices. Set `detailCap: 'mid'` or `'far'` on individual pieces to limit the cost of smaller gravel.
+
+- `piece(options)` returns centered positions and indices. Available kinds are `field`, `slab`, `boulder`, `talus`, `pebble`, `chip`, `menhir` and `capstone`. Age, weathering and transport range from 0 to 1. Set `toolMarks: true` for small strike marks.
+- Set `segments` to a multiple of eight between 8 and 64 for a close-up stone. Six welded charts sample intersections of sloped joint planes. At the three tiers a chart uses `segments`, `segments / 2` or `segments / 4` divisions per edge, giving 12 times the squared division count in triangles per stone. Use this selectively for large, visible pieces.
+- `outcrop({ rock, seed, lod, cut, form })` returns connected bedrock, a crest landmark, metric lattice spacing, bounds and a topology audit. A vertical cut retains the positive-Z half at z = 0. Bedding continues across that face. All rock types support `wall`. Red sandstone also offers `shelf` and `pillar`. The reference wall is roughly 12 m wide.
+- A positive `cliff.targetTriangles` requests an extra reduction pass that protects the summit, cut plane and exposed fracture. This can take several seconds on a dense wall. Use a worker or precompute offline. The simplifier can exceed the requested budget to preserve topology. Zero disables optional reduction. The uncut mid tier defaults to a 63,000 triangle wall budget.
+- Supply `source: [x,y,z]` on a loose piece to preserve the original geological coordinates during placement. The source locates its centre before movement. Local `roll` around X precedes `tilt` around Z, followed by `yaw` in XZ and translation. Menhirs receive a quarter turn from their original horizontal orientation. The piece is generated separately from the wall. A source location does not subtract a matching volume from the wall.
+- `finish(shape, rock)` adds linear RGB colors, unit normals and material identity. `compile` combines these arrays into one indexed buffer per occupied XZ cell and rock type. By default the entire plan occupies one cell. Set `cellSize` in metres to subdivide. Cell membership follows the piece center.
+- `ranges` records each part's first index, index count, first vertex and vertex count. Positions, normals and colors are Float32 arrays. Indices use Uint16 or Uint32 according to the batch size. The byte count covers all returned mesh buffers and excludes object metadata, scratch space, textures and GPU overhead.
+- A cell containing source coordinates carries `rockPositions` for all vertices at 12 extra bytes per vertex. Other pieces in that cell use their placed coordinates. Enable `occlusion: { groundY: 0, radius: .84, directions: 16, resolution: 256 }` to bake local accessibility and exposure for five additional bytes per vertex. The Three adapter expands the one-byte exposure into a scalar float for WebGPU. The default field-edge benchmark allocates neither optional channel.
+- Set `joints: true` to sample the same warped primary fractures on sandstone and limestone at every tier. The optional `joints` buffer stores a signed transverse offset in metres and the local intensity per vertex, eight bytes in total. The shader resolves a filtered hairline inside each triangle. Inspect it with `?debug=joints`.
+- `objects` contains convex footprints, minimum and maximum Y, an AABB, support coordinates, material IDs and local triangle numbers for upward faces above terrain. Add `range.start + 3 * triangle` to locate the first index. Growth faces are candidates. A host may need to reject surfaces occluded by other objects. The example uses these faces for ferns and also clips raised moss patches to shaded, weathered rock. These are separate demo meshes.
+
+## A matching break
+
+```js
+import { outcrop, compile } from 'geolojs'
+
+const cliff = {
+  detach: {
+    id: 'fall', source: [-1.72, 1.48, .61], size: [1.67, .33, 3.18],
+    x: -1.67, z: 2.41, tilt: .022, yaw: -.31, embed: .16
+  }
+}
+const wall = outcrop({ ...cliff, lod: 'mid' })
+const { seam, wallSeam } = wall.detached
+const placed = compile({ cliff, lod: 'mid', occlusion: { groundY: 0 } })
+```
+
+`cliff.detach` carves one bedding-aligned block from the same scalar field as the outcrop. The size describes the cutting volume in metres. The actual outline follows the existing rock face and joints. Choose a volume crossing a free face, thick enough to resolve at the coarsest tier. A cut that misses the rock or is completely enclosed raises a range error.
+
+`outcrop` returns the wall and `detached` in the same source frame. Vertex `seam[i]` on the slab matches `wallSeam[i]` on the wall. The two sides of the break have opposite winding. `compile` instead places the slab before other loose pieces so they can rest on it. It keeps original positions in `rockPositions` and marks fresh faces in the optional exposure channel. The demo's section slider translates the cut slice along Z for inspection without regenerating the mesh. Use `?view=cut&pull=0` for the refitted view.
+
+## Ground and contacts
+
+Supply `terrain: { origin: [x,z], step: [dx,dz], rows }` with positive spacing and rectangular rows in increasing Z, each row in increasing X. The surface splits each cell along the upper-right to lower-left diagonal in array order. Samples clamp to the grid edge. Omit the grid for level ground.
+
+Loose pieces settle vertically. The solver tests projected facet intersections, including edge crossings. `embed` controls terrain penetration in metres. Use `restOn: ['left','right']` after defining earlier supports. A capstone without an explicit tilt searches for a two-contact angle around its transverse axis. A slab resting on one previous piece searches for an angle touching both the piece and the ground. Place supports along its local X axis. Inspect the returned contacts if a span is unreachable. This is a geometric placement solver. It does not simulate friction, tipping or arbitrary rigid-body collisions. Explicit pieces may overlap unless the host specifies their support relationships or keeps them apart.
+
+Enable `mask` for a footprint with depth and apron. `sampleMask` returns positive depression in metres and a 0–1 gravel weight. The host chooses how to blend these into its terrain.
+
+## Road interface
+
+```js
+import { Corridor, talusFan } from 'geolojs'
+
+const road = new Corridor()
+const section = {
+  id: 'bend-7', kind: 'chip', diameter: [.035, .12], width: .56, count: 100,
+  line: [[0, 0], [3, .4], [6, 1]],
+  lining: { depth: .28, stations: [
+    { id: 'p0', toe: [0,0,-1], crest: [0,2,-2] },
+    { id: 'p1', toe: [3,0,-.6], crest: [3,2.4,-1.7] },
+    { id: 'p2', toe: [6,0,0], crest: [6,2,-1] }
+  ] }
+}
+const update = road.update({ sections: [section], lod: 'mid', metresPerPixel: .06 })
+const terrain = { origin: [-2, 0], step: [4, 3], rows: [[.72, .9], [0, .18]] }
+const debris = talusFan({ id: 'fan', origin: [0, 0], length: 3, width: 4, count: 24 }, { terrain })
+```
+
+The fan extends from its origin towards positive Z at zero yaw. A height grid steers fragments down the local slope. Each fragment carries a finite runout budget and can cross a small rise. The fan boundary, piece radius and exclusions constrain final placement. Without a grid the fan uses uniform area proposals. Pass the same grid to `compile` to settle the returned pieces.
+
+Use a stable ID for each independently editable section. Pass either a line or an `area` polygon and optionally an array of `exclude` polygons. Density is bounded by available space. Exclusions reserve the full piece radius. Lining stations specify the finished toe and crest, ordered with the exposed face to the left of the path in XZ. Supply matching end profiles at adjacent cuts. The road system owns alignment, width, profiles, slopes, drainage, compaction, intersections and exclusions. KonstruktJS owns placed masonry and paving.
+
+`update` returns changed IDs, removed IDs and a map of per-section results. Unchanged sections retain buffer identity. Section changes, nearby exclusion changes and local grid edits invalidate their affected batches. Replacements are staged before publication. Dispose old GPU resources in the host when replacing an entry. Use separate Corridor instances for independently streamed regions.
+
+Set `metresPerPixel` from the host camera. Smaller loose pieces become `fines` records with position, diameter, projected area, material and color. The optional `gravelTexture(fines, { rock, tile, resolution })` adapter creates a repeating mipmapped texture for the receiving surface. Match UVs to the tile size in metres. Use `gravelCoverage(fines, { origin: [0,0], span: [8,4], resolution: [512,256], rock })` for a single-channel mask at the original locations. Each grain contributes the area of its overlap with each texel, using an equal-area square. Coverage saturates at one. Use the same input near a tile edge on both sides. The caller owns memory limits, texture reuse and disposal.
+
+`gravelData(fines, { rock, seed, resolution, tile })` projects actual fractured chips into a periodic height field at three grain sizes. It returns linear RGBA albedo and tangent-space normal bytes without a renderer. `gravelMaps(data)` wraps those buffers as caller-owned Three.js textures. The example bakes one pair per rock type in a separate worker while the terrain loads.
+
+## Three.js and workers
+
+```js
+import { mesh } from 'geolojs/three'
+import { stoneMaterial, weatherTexture } from 'geolojs/webgpu'
+import { GeologyWorker } from 'geolojs/client'
+
+const jobs = new GeologyWorker()
+const weather = weatherTexture(512)
+const next = await jobs.build({ ...plan, lod: 'mid', revision: 6, joints: true, occlusion: { groundY: 0 } })
+if (next) {
+  for (const cell of next.cells) {
+    const material = stoneMaterial(cell.material, {
+      weather, waterline: -.09, moss: .85,
+      joints: !!cell.joints, occlusion: !!cell.visibility, sourceCoordinates: !!cell.rockPositions
+    })
+    scene.add(mesh(cell, material))
+  }
+}
+```
+
+Use Three's WebGPURenderer with either backend for the node material. Provide caller-owned repeating `map`, `normalMap` and `roughnessMap` for metric triplanar texturing. With the classic WebGLRenderer, use `mesh(cell)` for vertex colors or `addTriplanarProjection` on a MeshStandardMaterial with maps. Optional generated maps are documented in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+The module worker transfers typed arrays. A newer job terminates its predecessor and resolves that request with null. A lower revision cannot displace a newer one. Keep the existing mesh visible until replacement buffers arrive. Check your current world revision again after any asynchronous texture work. Call `jobs.cancel()` on teardown. The host owns all geometry and material disposal.
+
+`weatherTexture(size, seed)` creates a repeatable, caller-owned data texture for sediment, pores, streaks and moss. Water height remains in world space even when a slab carries its original bedding coordinates. For a separate surface scan pass `erosion: { heightMap, normalMap, tile: 1, stochastic: true }`. Both maps use linear data and repeat wrapping. The stochastic option blends three offset samples on each projection to suppress repetition. Use `debug` with `accessibility`, `moisture`, `moss`, `lichen`, `grain` or `roughness` to inspect a channel. These names also work with the demo query parameter `?debug=...`.
+
+`bakeOcclusion(cell, options)` can also be run separately on indexed geometry with normals. It approximates local sky visibility with deterministic directional depth maps, up to 64 directions and a maximum resolution of 512. The optional ground plane is horizontal. The bake only sees geometry supplied to it, so a host can merge neighboring cells before baking when continuity across their boundaries matters.
+
+The previous [procedural rocks and cliffs project](https://github.com/maxliebscher/threejs-procedural-rocks-cliffs) remains accessible through `geolojs/legacy/planner`, `geolojs/legacy/compiler`, `geolojs/legacy/field`, `geolojs/legacy/materials` and the original RefinementWorker. Pass `now: () => performance.now()` to request timing from the legacy synchronous compiler.
+
+## Reproducible checks
+
+Run `npm run check` for geometry, worker parity, type checking, production bundling, package isolation and the [FELDEN field-edge benchmark](demo/feldrain.json). Run `npm run benchmark` alone for fresh timings. Install Chromium with `npx playwright install chromium` and run `npm run qa` on a WebGPU-capable machine for the full check plus visual tests. `npm run test:visual` runs only the browser suite against a fresh build. The suite starts its own loopback server and saves captures in the ignored output directory.
+
+The benchmark builds 73 stones from six runs, with a 5.84 m access gap. It checks level ground, the sampled slope, the supplied steep variant and an additional reverse-grade stress case. These two slopes add or subtract 0.32 × (z + 6) metres at each measured sample. The test measures 120 Fibonacci-sphere directions per stone, using both the outer support and the first radial surface crossing. The two measures distinguish unchanged extreme points from detail recessed into faces.
+
+One local run of the measured slope on Node.js 24.14.0 gave the following results. Timings depend on the machine and other running workloads.
+
+| Tier | CPU median | Triangles | Buffer bytes | Rock draws | Radial p95 vs near |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Near | 55.43 ms | 23,360 | 565,896 | 1 | — |
+| Mid | 17.11 ms | 8,030 | 197,976 | 1 | 0.221 cm |
+| Far | 9.63 ms | 3,066 | 78,840 | 1 | 0.469 cm |
+
+The field-edge numbers exclude terrain, vegetation, lighting passes and the river scene. The benchmark reports median synchronous CPU time over seven measured builds after warm-up and writes `output/feldrain.json`. Browser timings include worker startup and possibly initial texture loading. Two 33-frame camera runs check the field and the wall separately. At both LOD changes they also render the previous level at the identical pose and compare silhouette coverage and symmetric edge distance at 960 × 600. The canvas color conversion pass is measured on the empty scene and excluded from the rock draw count.
+
+[MIT](LICENSE) · Max Liebscher

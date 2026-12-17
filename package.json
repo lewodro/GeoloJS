@@ -1,0 +1,59 @@
+{
+  "name": "geolojs",
+  "version": "0.2.0",
+  "description": "Procedural outcrops, fractured stone and gravel for Three.js and headless geometry pipelines.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxliebscher/GeoloJS.git"
+  },
+  "homepage": "https://maxliebscher.github.io/GeoloJS/",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8794 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 8795",
+    "test": "node --test --test-concurrency=4 tests/topology-smoke.mjs tests/worker-regression.mjs tests/geolo.mjs tests/piece.mjs tests/outcrop.mjs tests/occlusion.mjs tests/reduction.mjs tests/fracture.mjs",
+    "test:build": "npm run build && node tests/production-smoke.mjs",
+    "benchmark:worker": "node tests/worker-benchmark.mjs",
+    "benchmark": "node tools/benchmark.mjs",
+    "test:types": "tsc --noEmit --strict --module nodenext --target es2022 --skipLibCheck tests/types.ts",
+    "test:visual": "npm run build && npm run test:views",
+    "test:views": "node tools/visual.mjs --dist all gpu raw motion outcrop-motion matrix forms section",
+    "qa": "npm run check && npm run test:views",
+    "check": "npm test && npm run test:types && npm run test:build && npm run benchmark -- --check && npm run test:package",
+    "test:package": "node tools/package-smoke.mjs"
+  },
+  "devDependencies": {
+    "@types/three": "0.185.0",
+    "playwright": "1.60.0",
+    "three": "0.185.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  },
+  "author": "maxliebscher",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": "./src/index.js",
+    "./three": "./src/three.js",
+    "./webgpu": "./src/webgpu.js",
+    "./client": "./src/client.js",
+    "./legacy/*": "./src/landscaping-*.js"
+  },
+  "bugs": {
+    "url": "https://github.com/maxliebscher/GeoloJS/issues"
+  },
+  "files": [
+    "src",
+    "THIRD_PARTY.md"
+  ],
+  "peerDependencies": {
+    "three": ">=0.185.0 <0.186.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  }
+}

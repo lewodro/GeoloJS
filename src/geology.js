@@ -1,0 +1,74 @@
+export function bed(x,y,z) {
+  return y-.085*x+.04*z+.035*Math.sin(.82*x+.63*z)+.011*Math.sin(2.4*x-.71*z)
+}
+
+export function sediment(x,y,z) {
+  const h=bed(x,y,z)
+  return h+.022*Math.sin(h*3.1+x*.79+z*.66)+.014*Math.sin(2.2*x+z*1.41)
+}
+
+export const lithologies = {
+  sandstone: {color:[.301,.143,.098], roughness:.91, tile:1.2},
+  limestone: {color:[.394,.371,.307], roughness:.84, tile:1.1},
+  granite: {color:[.246,.235,.213], roughness:.83, tile:1.15}
+}
+
+// Stable across ordering, streaming boundaries and changes to other channels.
+export function stream(seed,id,channel) {
+  let s=2166136261
+  for(const c of JSON.stringify([seed,id,channel])) s=Math.imul(s^c.charCodeAt(0),16777619)
+  return () => {
+    s=(s+0x6d2b79f5)|0
+    let t=Math.imul(s^(s>>>15),1|s)
+    t^=t+Math.imul(t^(t>>>7),61|t)
+    return ((t^(t>>>14))>>>0)/4294967296
+  }
+}
+
+export function grain(rock,x,y,z,h=sediment(x,y,z)) {
+  const fine=Math.sin(58*x+137*y+31*z)*Math.cos(111*z-41*x)
+  if(rock==='granite') return 1+.056*fine+.09*Math.sin(x*2.7-z*2.1+y*.64)
+  if(rock==='limestone') return .95+.065*Math.sin(11*h)+.07*fine
+  const phase=(h+.125*Math.sin(h*3.13+.47))*2*Math.PI/.47
+  return .98-.081*Math.cos(phase)+.06*Math.sin(h*36+.5)+.047*Math.cos(h*95)+.046*fine
+}
+
+// Bleached sandstone pinches out into the ferruginous matrix. Its lenses
+// cross individual fracture planes, including a newly exposed section.
+function mineral(x,h,z) {
+  const u=x+.46*z
+  const top=h-2.67-.112*Math.sin(1.09*u)+.054*Math.sin(.63*u+2.18*h)
+  const lower=h-.85-.058*Math.sin(1.67*u-1)-.116*Math.cos(.64*u)
+  const broad=(v,r)=>Math.max(0,Math.min(1,(r-Math.abs(v))/.074))
+  const pale=broad(top,.158+.128*Math.cos(u*.81))*.74+
+    broad(lower,.102+.103*Math.sin(u*.87+.3))*.84+
+    broad(h-1.92-.07*Math.sin(u*.61),.058+.048*Math.cos(u*.48))*.56
+  const oxide=.5+.5*Math.sin(4.6*h+1.06*Math.sin(.91*u+h))
+  return [1+.19*pale+.083*oxide,1+.84*pale-.086*oxide,1+.98*pale-.087*oxide]
+}
+
+export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone',tint=1) {
+  const normals=new Float32Array(p.length), colors=new Float32Array(p.length)
+  const {color}=lithologies[rock]
+  for(let f=0;f<i.length;f+=3) {
+    const a=3*i[f],b=3*i[f+1],c=3*i[f+2]
+    const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
+    const X=p[c]-p[a],Y=p[c+1]-p[a+1],Z=p[c+2]-p[a+2]
+    for(const k of [a,b,c]) {
+      normals[k]+=v*Z-w*Y
+      normals[k+1]+=w*X-u*Z
+      normals[k+2]+=u*Y-v*X
+    }
+  }
+  for(let j=0;j<p.length;j+=3) {
+    const len=Math.hypot(normals[j],normals[j+1],normals[j+2])||1
+    const h=sediment(q[j],q[j+1],q[j+2])
+    const base=grain(rock,q[j],q[j+1],q[j+2],h)*tint
+    const bands=rock==='sandstone'?mineral(q[j],h,q[j+2]):null
+    for(let k=0;k<3;k++){
+      normals[j+k]/=len
+      colors[j+k]=color[k]*base*(bands?bands[k]:1)
+    }
+  }
+  return {positions:p,indices:i,normals,colors,material:rock,...(p!==q?{rockPositions:q}:{})}
+}

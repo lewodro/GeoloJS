@@ -1,0 +1,360 @@
+import {chromium} from 'playwright'
+import {mkdir} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+const dir='output/playwright'
+await mkdir(dir,{recursive:true})
+const args=process.argv.slice(2)
+const modes=args.filter(arg=>arg!=='--dist')
+if(!modes.length)modes.push('quick')
+const server=args.includes('--dist')?await (await import('vite')).preview({
+  preview:{host:'127.0.0.1',port:0,open:false}
+}):null
+const url=server?'http://127.0.0.1:'+server.httpServer.address().port+'/':(process.env.DEMO_URL||'http://127.0.0.1:8794/')
+const browser=await chromium.launch({headless:true,channel:'chromium',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
+try{
+  for(const mode of modes)await run(mode)
+} finally {
+  await browser.close()
+  await server?.close()
+}
+
+async function run(mode){
+  const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:1})
+  const errors=[]
+  page.on('pageerror',e=>{errors.push(e.message);console.log(e.message,e.stack?.slice(0,400))})
+  page.on('console',m=>{
+    if(['warning','error'].includes(m.type()))console.log(m.type(),m.text().slice(0,650))
+    if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
+  })
+  const startView=['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':''
+  await page.goto(url+'?qa&'+(mode==='gpu'?'':'gl')+(mode==='raw'?'&raw':'')+startView)
+  async function ready(){
+    await page.waitForSelector('canvas[data-ready]',{timeout:90000})
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))))
+    assert.ok(await page.evaluate(()=>{
+      const {renderer,camera,scene}=study
+      const check=document.createElement('canvas')
+      check.width=16;check.height=10
+      const ctx=check.getContext('2d')
+      renderer.render(scene,camera)
+      ctx.drawImage(renderer.domElement,0,0,16,10)
+      const pixels=ctx.getImageData(0,0,16,10).data
+      return new Set(pixels.filter((_,k)=>k%4===0)).size>3
+    }),'Empty or uniform framebuffer')
+  }
+  async function shot(name){
+    await ready()
+    console.log(name,await page.locator('#stats').innerText(),await page.locator('canvas').getAttribute('data-draws'))
+    assert.equal(await page.locator('canvas').getAttribute('data-backend'),mode==='gpu'?'WebGPU':'WebGL 2')
+    await page.screenshot({path:dir+'/'+name+'.jpg',quality:90})
+  }
+  await shot(mode)
+  if(mode==='all'||mode==='gpu'||mode==='detail'){
+    const before=await page.evaluate(()=>study.camera.position.toArray())
+    await page.click('#move')
+    await page.waitForFunction(p=>study.camera.position.distanceTo(new study.T.Vector3(...p))>.08,before)
+    if(mode==='detail'){
+      await page.waitForFunction(()=>document.querySelector('#move').textContent==='▷',null,{timeout:45000})
+      assert.ok(await page.evaluate(p=>study.camera.position.distanceTo(new study.T.Vector3(...p))<1e-5,before))
+    }else{
+      await page.click('#move')
+      assert.equal(await page.locator('#move').textContent(),'▷')
+    }
+    await page.click('#reset')
+    await ready()
+    assert.equal(errors.length,0)
+  }
+  if(mode==='section') {
+    const slider=page.locator('#separation')
+    await slider.focus()
+    for (const [key,label,distance] of [['Home','refitted',0],['End','separated',2.6]]) {
+      await slider.press(key)
+      await shot(label)
+      const maxError=await page.evaluate(distance=>{
+        const m=study.scene.children.at(-1).children.find(m=>m.userData.ranges)
+        const {position,rockPosition}=m.geometry.attributes
+        let error=0
+        for(let i=0;i<m.userData.ranges[0].vertices;i++){
+          error=Math.max(error,Math.abs(position.getX(i)-rockPosition.getX(i)),Math.abs(position.getY(i)-rockPosition.getY(i)),
+            Math.abs(position.getZ(i)+distance-rockPosition.getZ(i)))
+        }
+        return error
+      },distance)
+      assert.ok(maxError<1e-6,'rigid fracture separation')
+    }
+    await page.setViewportSize({width:390,height:844})
+    await shot('phone-section')
+    assert.ok(await page.evaluate(()=>{
+      const {renderer,camera,scene}=study
+      renderer.render(scene,camera)
+      const frame=document.createElement('canvas')
+      frame.width=60;frame.height=96
+      const ctx=frame.getContext('2d')
+      ctx.drawImage(renderer.domElement,0,0,60,96)
+      const p=ctx.getImageData(0,0,60,96).data
+      let red=0
+      for(let k=0;k<p.length;k+=4)if(p[k]-p[k+1]>18&&p[k+1]-p[k+2]>5)red++
+      return red>220
+    }),'The sandstone section must remain visible in portrait')
+    await page.click('[data-view=stones]')
+    await shot('phone-stones')
+    assert.equal(errors.length,0)
+  } else if(mode==='bank') {
+    await page.click('[data-view=field]')
+    await ready()
+    await page.evaluate(()=>document.body.classList.add('clean'))
+    for (const [j,pose] of [
+      [-17.2,.88,-2.36,-12.1,.65,-5.62],
+      [4.1,1.93,-1.34,4.1,.66,-6.11],
+      [-9.12,1.93,-3.15,-7.07,.54,-6.04]
+    ].entries()) {
+      await page.evaluate(pose=>{
+        const {camera,controls,invalidate}=study
+        camera.position.fromArray(pose)
+        controls.target.fromArray(pose,3)
+        controls.update()
+        invalidate()
+      },pose)
+      await shot('run-'+j)
+    }
+    assert.equal(errors.length,0)
+  } else if(mode==='forms') {
+    for (const form of ['shelf','pillar']) {
+      await page.selectOption('#form',form)
+      await shot(form)
+      await page.click('[data-view=cut]')
+      await shot(form+'-section')
+      await page.click('[data-view=outcrop]')
+      await ready()
+    }
+    await page.setViewportSize({width:390,height:844})
+    await shot('phone-pillar')
+    await page.selectOption('#form','wall')
+    await shot('phone-wall')
+    assert.equal(errors.length,0)
+  } else if(mode==='detail') {
+    await page.evaluate(()=>document.body.classList.add('clean'))
+    for(const [name,pose] of Object.entries({
+      fall:[-3.63,1.42,5.71,-1.62,.75,1.75],
+      water:[-1.87,.76,5.46,-.62,.08,3.84],
+      pebbles:[-.41,.65,5.8,1.13,.077,4.87],
+      aggregate:[1.51,.59,7.53,2.91,.02,6.52],
+      approach:[4.1,1.32,8.48,3.2,.36,5.67],
+      ridge:[-3.68,1.74,4.01,-2.14,1.81,1.1],
+      pool:[-5.01,.54,4.48,-3.76,.17,3.13]
+    })){
+      await page.evaluate(([x,y,z,tx,ty,tz])=>{
+        const {controls,camera,invalidate}=study
+        controls.target.set(tx,ty,tz);camera.position.set(x,y,z);controls.update();invalidate()
+      },pose)
+      await shot(name)
+    }
+    assert.equal(errors.length,0)
+  } else if(mode==='portrait') {
+    await page.setViewportSize({width:390,height:844})
+    await page.click('[data-view=field]')
+    await ready()
+    await page.selectOption('#slope','steep')
+    await shot('mobile')
+    assert.equal(errors.length,0)
+  } else if(mode==='hero') {
+    await page.setViewportSize({width:1600,height:900})
+    await page.evaluate(()=>{
+      const {camera,controls,invalidate}=study
+      document.body.classList.add('clean')
+      camera.position.set(-5.64,2.15,10.41)
+      controls.target.set(-.83,1.48,1.52)
+      controls.update()
+      invalidate()
+    })
+    await ready()
+    await mkdir('docs/media',{recursive:true})
+    await page.screenshot({path:'docs/media/sandstone.jpg',quality:92})
+    assert.equal(errors.length,0)
+  } else if(mode==='matrix') {
+    await page.setViewportSize({width:768,height:480})
+    for(const seed of [42,73,937]) {
+      await page.evaluate(async seed=>{
+        Object.assign(study.state,{seed,lod:'near'})
+        await study.build(false)
+        document.body.classList.add('clean')
+      },seed)
+      const sheet=await page.evaluate(async()=>{
+        const {camera,controls,scene,sun,renderer,T}=study
+        const mosaic=document.createElement('canvas')
+        mosaic.width=1200;mosaic.height=500
+        const ctx=mosaic.getContext('2d')
+        const views=[[6.4,4.25,13.9],[-1.3,1.3,5.5],[10,3.8,1.8],[0,19,.1],[7,7,23],[-7,2.4,9]]
+        for(const [j,pos] of views.entries()) {
+          camera.position.fromArray(pos)
+          camera.lookAt(...(j===1?[-.82,1.19,.48]:[.2,1.3,1.2]))
+          if(j===5){sun.position.set(6,5,-8);sun.shadow.needsUpdate=true}
+          renderer.render(scene,camera)
+          ctx.drawImage(renderer.domElement,(j%3)*400,Math.floor(j/3)*250,400,250)
+        }
+        return mosaic.toDataURL('image/jpeg',.91)
+      })
+      await (await import('node:fs/promises')).writeFile(dir+'/seed-'+seed+'.jpg',Buffer.from(sheet.split(',')[1],'base64'))
+    }
+    assert.equal(errors.length,0)
+  } else if(mode==='motion'||mode==='outcrop-motion') {
+    if(mode==='motion')await page.click('[data-view=field]')
+    await ready()
+    const report=await page.evaluate(async wall=>{
+      const {T,scene,camera,renderer,state,build}=study
+      const variants=[]
+      for(const lod of ['near','mid','far']) {
+        if(state.lod!==lod){
+          state.lod=lod
+          await build(false)
+        }
+        const object=scene.children.at(-1).children.find(m=>m.userData.ranges)
+        const copy=object.clone();copy.geometry=object.geometry.clone()
+        copy.castShadow=copy.receiveShadow=false
+        if(wall){
+          const cliff=copy.userData.ranges.find(r=>r.id==='cliff')
+          copy.geometry.setDrawRange(cliff.start,cliff.count)
+        }
+        variants.push(copy)
+      }
+      const test=new T.Scene()
+      test.background=new T.Color(0)
+      test.add(new T.HemisphereLight(0xffffff,0xbbbbaa,2))
+      const surface=document.createElement('canvas');surface.width=960;surface.height=600
+      const ctx=surface.getContext('2d',{willReadFrequently:true})
+      function boundaryDelta(a,b){
+        const w=surface.width,h=surface.height,deltas=[]
+        function edges(pixels) {
+          const mask=new Uint8Array(w*h),out=new Uint8Array(w*h)
+          for(let k=0;k<mask.length;k++)mask[k]=pixels[k*4]>4
+          for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++) {
+            const i=x+y*w
+            if(mask[i]&&!(mask[i-1]&&mask[i+1]&&mask[i-w]&&mask[i+w]))out[i]=1
+          }
+          return out
+        }
+        const u=edges(a),v=edges(b)
+        for(const [source,target] of [[u,v],[v,u]])for(let k=0;k<source.length;k++)if(source[k]){
+          let best=81
+          const x=k%w,y=Math.floor(k/w)
+          for(let dy=-8;dy<=8;dy++)for(let dx=-8;dx<=8;dx++) {
+            if(x+dx<0||x+dx>=w||y+dy<0||y+dy>=h)continue
+            if(target[k+dy*w+dx])best=Math.min(best,dx*dx+dy*dy)
+          }
+          deltas.push(Math.sqrt(best))
+        }
+        deltas.sort((a,b)=>a-b)
+        return deltas[Math.ceil(deltas.length*.95)-1]
+      }
+      const samples=[]
+      // The canvas can add a full-screen colour conversion triangle. Measure
+      // that pass on the same empty scene before counting geometry draws.
+      renderer.info.reset()
+      renderer.render(test,camera)
+      const {drawCalls:postDraws,triangles:postTriangles}=renderer.info.render
+      if(postDraws>1||postTriangles>1)throw Error('Unexpected non-rock work on the empty scene')
+      let total=0,frames=0
+      for(let j=0;j<=32;j++) {
+        const d=wall?9+2.7*j:6+1.23*j
+        if(wall) {
+          camera.position.set(-.31*d,.2*d+1.3,d)
+          camera.lookAt(-.2,1.71,0)
+        }else{
+          camera.position.set(-5-d*.26,.48*d+1,d-6)
+          camera.lookAt(-5,.6,-6)
+        }
+        const pick=j<10?0:j<22?1:2
+        function frame(k) {
+          test.add(variants[k])
+          renderer.info.reset()
+          const t=performance.now()
+          renderer.render(test,camera)
+          const stats=renderer.info.render
+          const expected=Math.min(variants[k].geometry.index.count,variants[k].geometry.drawRange.count)/3
+          if(stats.drawCalls-postDraws!==1||stats.triangles-postTriangles!==expected)
+            throw Error('Expected one rock draw and '+expected+' triangles, received '+JSON.stringify(stats))
+          frames++
+          total+=performance.now()-t
+          ctx.drawImage(renderer.domElement,0,0,960,600)
+          test.remove(variants[k])
+          return ctx.getImageData(0,0,960,600).data
+        }
+        const pixels=frame(pick)
+        if(j===10||j===22) {
+          const prior=frame(pick-1)
+          let diff=0,silhouette=0,covered=0
+          for(let k=0;k<pixels.length;k+=4) {
+            if(pixels[k]>4||prior[k]>4)covered++
+            if((pixels[k]>4)!==(prior[k]>4))silhouette++
+            diff+=Math.abs(pixels[k]-prior[k])
+          }
+          samples.push({distance:d,covered,edgeChange:silhouette/covered,edgeP95px:boundaryDelta(pixels,prior),meanRedDelta:diff/covered})
+        }
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+      }
+      variants.forEach(m=>m.geometry.dispose())
+      study.reset()
+      return {samples,cpuSubmissionMs:total/frames,frames,postDraws,postTriangles}
+    },mode==='outcrop-motion')
+    console.log(report)
+    assert.equal(report.frames,35)
+    for(const s of report.samples){assert.ok(s.covered>500);assert.ok(s.edgeChange<.05);assert.ok(s.edgeP95px<=2)}
+    await page.waitForTimeout(300)
+    const count=await page.locator('canvas').getAttribute('data-frames')
+    await page.waitForTimeout(450)
+    assert.equal(await page.locator('canvas').getAttribute('data-frames'),count)
+    assert.equal(errors.length,0)
+  } else if(mode==='gpu') {
+    await page.selectOption('#lod','far')
+    await shot('gpu-far')
+    for(const rock of ['limestone','granite']){
+      await page.click('[data-rock='+rock+']')
+      await shot('gpu-'+rock)
+    }
+    assert.equal(errors.length,0)
+  } else if(mode==='quick'||mode==='raw') {
+    assert.equal(errors.length,0)
+  } else {
+    for(const view of ['cut','stones','field']) {
+      await page.click('[data-view='+view+']')
+      await shot(view)
+    }
+    await page.selectOption('#slope','steep')
+    await shot('slope')
+    await page.selectOption('#slope','reverse')
+    await shot('reverse')
+    for(const lod of ['mid','far','near']) {
+      await page.selectOption('#lod',lod)
+      await ready()
+      const measure=await page.evaluate(()=>{
+        const {scene,renderer,camera,T}=study,world=scene.children.at(-1),hidden=world.children.filter(m=>!m.userData.ranges)
+        hidden.forEach(m=>m.visible=false)
+        const target=new T.RenderTarget(320,200)
+        renderer.setRenderTarget(target)
+        renderer.shadowMap.enabled=false
+        renderer.render(scene,camera)
+        const {drawCalls,triangles}=renderer.info.render
+        renderer.setRenderTarget(null)
+        target.dispose()
+        renderer.shadowMap.enabled=true
+        hidden.forEach(m=>m.visible=true)
+        study.invalidate()
+        return {drawCalls,triangles}
+      })
+      console.log(measure)
+      assert.equal(measure.drawCalls,1)
+      assert.equal(measure.triangles,+await page.locator('canvas').getAttribute('data-rock-triangles'))
+    }
+    await page.setViewportSize({width:390,height:844})
+    await shot('mobile')
+    await page.setViewportSize({width:1280,height:800})
+    await page.click('[data-view=outcrop]')
+    await ready()
+    for(const rock of ['limestone','granite']){
+      await page.click('[data-rock='+rock+']')
+      await shot(rock)
+    }
+    assert.equal(errors.length,0)
+  }
+  await page.close()
+}

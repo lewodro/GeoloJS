@@ -12,6 +12,8 @@ test('Elbe sandstone uses a repeatable relief map and a gently dipping bed',()=>
   const data=sandstonePores(128,217)
   const texture=sandstonePoreTexture(128)
   assert.deepEqual(texture.image.data,data)
+  assert.equal(texture.userData.sandstoneRims,true)
+  assert.equal(data.byteLength,128*128*4)
   assert.notDeepEqual(data,sandstonePores(128,218))
   assert.throws(()=>sandstonePores(32),RangeError)
   assert.ok(data.some((value,k)=>k%4===2&&value<73))

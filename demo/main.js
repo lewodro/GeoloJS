@@ -145,7 +145,7 @@ function reset() {
   }
   if(state.rock==='gohrisch'&&['outcrop','cut'].includes(state.view)){
     const cut=state.view==='cut',alcove=state.form==='alcove'
-    camera.position.fromArray(alcove?(cut?[-3,2.7,-9.6]:[.89,2.25,10.48]):
+    camera.position.fromArray(alcove?(cut?[-3,2.7,-9.6]:[-.69,2.72,10.65]):
       (cut?[-3,2.28,-7.7]:[-2.09,1.64,8.29]))
     controls.target.set(alcove?-.55:-.14,alcove?2.03:1.04,cut?0:.58)
   }
@@ -348,14 +348,14 @@ async function build(home=false) {
     const studio=view==='stones'||view==='cut'
     if(studio)sun.position.x=-6
     const soft=elbe&&view==='outcrop'
-    if(soft)sun.position.set(-9.57,9.2,9.3)
-    sun.intensity=soft?2.36:3.46
-    skyLight.intensity=soft?3.16:2.23
+    if(soft)sun.position.set(-9.57,7.63,6.82)
+    sun.intensity=soft?3.26:3.46
+    skyLight.intensity=soft?2.48:2.23
     skyLight.color.set(soft?0xe5edfa:0xd3e7ff)
     skyLight.groundColor.set(soft?0xcebcad:0xbdb6b0)
-    if(soft)rim.position.set(-5.71,1.98,9.3)
+    if(soft)rim.position.set(6.43,3.98,6.3)
     else rim.position.set(-5.3,6.1,-8.7)
-    rim.intensity=soft?.97:1.42
+    rim.intensity=soft?.78:1.42
     scene.fog=view==='outcrop'?new T.Fog(0x9aaca1,camera.aspect<1.1?20:11.83,39):field?new T.FogExp2(0xd2d8ca,.005):new T.Fog(0x282e2d,view==='cut'?14:8.46,view==='cut'?23:15)
     scene.background.set(view==='outcrop'?0xdce9ef:studio?0x282e2d:0x333e39)
     rim.visible=stage

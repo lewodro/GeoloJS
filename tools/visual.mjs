@@ -110,6 +110,14 @@ async function run(mode){
   } else if(mode==='gohrisch') {
     assert.equal(await page.locator('#form').inputValue(),'wall')
     assert.equal(await page.locator('h1').innerText(),'Gohrisch sandstone')
+    assert.ok(+await page.locator('canvas').getAttribute('data-rock-triangles')<=17565)
+    await page.evaluate(()=>{
+      const {renderer,camera,scene}=study
+      camera.position.set(-.53,.975,2.65)
+      camera.lookAt(.826,1.19,1.035)
+      renderer.render(scene,camera)
+    })
+    await shot('gohrisch-lip')
     await page.selectOption('#form','alcove')
     await shot('gohrisch-alcove')
     const check=await page.evaluate(()=>{
@@ -118,7 +126,7 @@ async function run(mode){
       return {draws:stones.length,wall:wall.count/3,total:stones[0].geometry.index.count/3}
     })
     assert.equal(check.draws,1)
-    assert.ok(check.wall>0&&check.wall<=10240&&check.total<24000)
+    assert.ok(check.wall>0&&check.wall<=8960&&check.total<=19808)
     await page.click('[data-view=cut]')
     await shot('gohrisch-cut')
     assert.equal(await page.locator('canvas').getAttribute('data-hidden'),'0')

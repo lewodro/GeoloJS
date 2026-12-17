@@ -53,7 +53,7 @@ function sectionZones(p,i) {
 
 // Visit one ring at a time. Every incident plane contains its endpoint,
 // so the homogeneous error of moving u to v uses only six coefficients.
-function rank(p,i,count,locked,head,link,q,buckets,chain,targets,section) {
+function rank(p,i,count,locked,head,link,q,buckets,chain,targets,section,priority) {
   q.fill(0);head.fill(-1);buckets.fill(-1)
   for(let k=0;k<count;k+=3){
     const a=3*i[k],b=3*i[k+1],c=3*i[k+2]
@@ -77,19 +77,20 @@ function rank(p,i,count,locked,head,link,q,buckets,chain,targets,section) {
     // On the game section, contract coplanar edges in their own plane.
     // Keep enough interior samples for the color and bedding attributes.
     const zone=section?section[a]:0
-    const penalty=zone ? .00016 : 1e-7
+    const penalty=zone ? .00016 : priority ? .000011 : 1e-7
     for(let k=head[a];k!==-1;k=link[k]){
       const b=i[next(k)],B=b*3
       if(locked[b]===2)continue
       if(section&&(zone?section[b]<zone:section[b]!==0))continue
       const x=p[B]-p[A],y=p[B+1]-p[A+1],z=p[B+2]-p[A+2]
+      const length2=x*x+y*y+z*z
       const cost=q[s]*x*x+q[s+1]*y*y+q[s+2]*z*z+
-        q[s+3]*x*y+q[s+4]*y*z+q[s+5]*z*x+penalty*(x*x+y*y+z*z)
+        q[s+3]*x*y+q[s+4]*y*z+q[s+5]*z*x+(priority?penalty+.0016*length2:penalty)*length2
       if(cost<best){best=cost;dest=b}
     }
     if(dest<0)continue
     targets[a]=dest
-    key[0]=Math.max(0,best)
+    key[0]=Math.max(0,priority?best*priority[a]:best)
     const bin=bits[0]>>>19
     chain[a]=buckets[bin];buckets[bin]=a
   }
@@ -98,7 +99,7 @@ function rank(p,i,count,locked,head,link,q,buckets,chain,targets,section) {
 // Re-read all incident faces after earlier contractions. For a closed
 // surface the two endpoints may share exactly the two opposite vertices.
 // Reject inverted or flattened faces, and the last edge of a tetrahedron.
-function legal(a,b,p,i,head,link,gone,marks,tag) {
+function legal(a,b,p,i,head,link,gone,marks,tag,guard) {
   let nb=0,na=0,opposite=0,shared=0
   for(let k=head[b];k!==-1;k=link[k]){
     if(gone[(k/3)|0])continue
@@ -120,12 +121,46 @@ function legal(a,b,p,i,head,link,gone,marks,tag) {
     const nx=y*Z-z*Y,ny=z*X-x*Z,nz=x*Y-y*X
     const before=ox*ox+oy*oy+oz*oz,after=nx*nx+ny*ny+nz*nz
     const dot=nx*ox+ny*oy+nz*oz
-    if(after<Math.max(1e-14,before*1e-5)||dot<=0||dot*dot<.0225*before*after)return false
+    if(after<Math.max(1e-14,before*1e-5)||dot<=0||dot*dot<(guard ? .314 : .0225)*before*after)return false
+    if(guard){
+      // Avoid drawing a long, narrow strip across the back of a recess.
+      // Use the area relative to the longest edge, in any orientation.
+      const side=Math.max(x*x+y*y+z*z,X*X+Y*Y+Z*Z,(X-x)**2+(Y-y)**2+(Z-z)**2)
+      if(after<.0019*side*side)return false
+    }
   }
   return shared===2&&opposite===2&&na+nb>6
 }
 
-export function decimate(positions,indices,targetTriangles,{locked:ids,cut=false,sparse=false}={}) {
+// A pair of valid faces can still fold together like the two sides of
+// a blade. Test the new dihedrals on the surviving fan before committing
+// a contraction. Ranking has finished, so use its plane array as scratch.
+function fitsFan(a,b,p,i,head,link,gone,marks,tag,q) {
+  const B=3*b
+  for(let pass=0;pass<2;pass++)for(let k=head[pass?b:a];k!==-1;k=link[k]){
+    if(gone[(k/3)|0])continue
+    const c=i[next(k)],d=i[prev(k)]
+    if(c===a||d===a||c===b||d===b)continue
+    const C=3*c,D=3*d
+    const x=p[C]-p[B],y=p[C+1]-p[B+1],z=p[C+2]-p[B+2]
+    const u=p[D]-p[B],v=p[D+1]-p[B+1],w=p[D+2]-p[B+2]
+    const X=y*w-z*v,Y=z*u-x*w,Z=x*v-y*u
+    const area=X*X+Y*Y+Z*Z
+    for(let side=0;side<2;side++) {
+      const id=side?d:c,t=id*6
+      if(marks[id]===tag) {
+        const dot=X*q[t]+Y*q[t+1]+Z*q[t+2]
+        if(dot<0&&dot*dot>.36*area*q[t+3])return false
+      }else if(!pass) {
+        marks[id]=tag
+        q[t]=X;q[t+1]=Y;q[t+2]=Z;q[t+3]=area
+      }
+    }
+  }
+  return true
+}
+
+export function decimate(positions,indices,targetTriangles,{locked:ids,cut=false,sparse=false,priority}={}) {
   if(!positions||positions.length%3||!indices||indices.length%3)throw TypeError('Expected indexed triangles')
   if(!Number.isSafeInteger(targetTriangles)||targetTriangles<0)throw RangeError('Invalid triangle target')
   const p=positions instanceof Float32Array?positions:Float32Array.from(positions)
@@ -140,15 +175,20 @@ export function decimate(positions,indices,targetTriangles,{locked:ids,cut=false
   const targets=new Int32Array(n),chain=new Int32Array(n)
   const section=cut&&sparse?sectionZones(p,i):null
   let count=i.length,tag=0
-  for(let round=0;round<20&&count>3*targetTriangles;round++){
+  for(let round=0;round<(priority?32:20)&&count>3*targetTriangles;round++){
     touched.fill(0);gone.fill(0,0,count/3)
-    rank(p,i,count,locked,head,link,q,buckets,chain,targets,section)
+    rank(p,i,count,locked,head,link,q,buckets,chain,targets,section,priority)
     let accepted=0
-    const limit=Math.ceil((count-3*targetTriangles)/6)
+    // Re-rank before spending a whole sweep on expensive, exposed edges.
+    // With no priority field the original endpoint schedule is unchanged.
+    const remaining=Math.ceil((count-3*targetTriangles)/6)
+    const limit=priority?Math.min(remaining,Math.max(16,Math.floor(count*.049))):remaining
+    const guard=priority&&count<3*24000
     for(let slot=0;slot<buckets.length&&accepted<limit;slot++) {
       for(let a=buckets[slot];a!==-1&&accepted<limit;a=chain[a]){
         const b=targets[a]
-        if(touched[a]||touched[b]||!legal(a,b,p,i,head,link,gone,marks,++tag))continue
+        if(touched[a]||touched[b]||!legal(a,b,p,i,head,link,gone,marks,++tag,guard))continue
+        if(guard&&!fitsFan(a,b,p,i,head,link,gone,marks,++tag,q))continue
         // Disjoint endpoints make the corner lists of untouched vertices
         // valid for the rest of the sweep, including adjacent triangles.
         for(let k=head[a];k!==-1;k=link[k]){

@@ -71,10 +71,22 @@ export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone
     const a=3*i[f],b=3*i[f+1],c=3*i[f+2]
     const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
     const X=p[c]-p[a],Y=p[c+1]-p[a+1],Z=p[c+2]-p[a+2]
-    for(const k of [a,b,c]) {
-      normals[k]+=v*Z-w*Y
-      normals[k+1]+=w*X-u*Z
-      normals[k+2]+=u*Y-v*X
+    const nx=v*Z-w*Y,ny=w*X-u*Z,nz=u*Y-v*X
+    if(rock==='gohrisch') {
+      // Angle weighting keeps a large simplified cheek from pulling the
+      // normals of a much smaller adjoining cavity onto its own plane.
+      const length=Math.sqrt(nx*nx+ny*ny+nz*nz)
+      if(!length)continue
+      const dot=u*X+v*Y+w*Z
+      const A=Math.atan2(length,dot),B=Math.atan2(length,u*u+v*v+w*w-dot)
+      for(const k of [a,b,c]) {
+        const r=(k===a?A:k===b?B:Math.PI-A-B)/length
+        normals[k]+=nx*r;normals[k+1]+=ny*r;normals[k+2]+=nz*r
+      }
+    }else for(const k of [a,b,c]) {
+      normals[k]+=nx
+      normals[k+1]+=ny
+      normals[k+2]+=nz
     }
   }
   for(let j=0;j<p.length;j+=3) {

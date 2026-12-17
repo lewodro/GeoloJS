@@ -55,13 +55,76 @@ export function sandstonePores(size=512,seed=217) {
     if(noise(x*8/size,y*8/size,8)<-.21)continue
     pit(x,y,.76+rand()**5*5.7,.53+rand()*.46,rand()*3.1416,.087+rand()*.192)
   }
+  // Shallow, overlapping flakes are wider than the pinholes. The bed
+  // splits along short planes with a steeper head and a feathered toe.
+  // Keep the deepest loss at overlaps rather than adding the depths.
+  const loss=new Float32Array(n)
+  const chips=stream(seed,'sandstone','rind')
+  function flake(cx,cy,radius,aspect,angle,depth) {
+    const r=radius*mm
+    if(r<1.3)return
+    const cr=Math.cos(angle)/r,sr=Math.sin(angle)/r,m=Math.ceil(r*1.55)
+    const ix=Math.floor(cx),iy=Math.floor(cy),pitch=chips()-.5
+    for(let y=iy-m;y<=iy+m;y++)for(let x=ix-m;x<=ix+m;x++) {
+      const px=x-cx,py=y-cy,u=px*cr+py*sr,v=(py*cr-px*sr)/aspect
+      if(u*u+v*v>2.32)continue
+      const k=(x+size)%size+((y+size)%size)*size
+      const broad=noise(x*16/size,y*16/size,16),fine=noise(x*64/size,y*64/size,64)
+      const a=u+.26*broad,b=v+pitch*u+.3*fine
+      const shape=Math.max(Math.abs(a),Math.abs(b)*.97,Math.abs(.84*a+.63*b),Math.abs(.69*a-.92*b))
+      const d=shape+.32*broad+.19*fine+.23*relief[k]
+      if(d>1.17)continue
+      const lip=Math.max(0,1-Math.abs(d-.957)*6.7)
+      const inside=Math.max(0,Math.min(1,(.96-d)*3.79))
+      const h=depth*inside*(.73+.24*b-.17*a+.23*fine)
+      if(h>=loss[k]){
+        loss[k]=h
+        rim[k]=Math.max(rim[k]*(1-inside*.85),lip)
+      }
+    }
+  }
+  for(let i=0;i<13;i++) {
+    const x=chips()*size,y=chips()*size,r=21+34*chips(),angle=(chips()-.5)*1.46
+    flake(x,y,r,.44+.42*chips(),angle,.53+.45*chips())
+    for(let j=0;j<7;j++){
+      const a=chips()*6.2832,d=r*mm*(.71+.78*chips())
+      flake(x+d*Math.cos(a),y+d*Math.sin(a)*.62,r*(.13+.48*chips()),
+        .43+.46*chips(),angle+chips()-.5,.29+.48*chips())
+    }
+  }
+  // Bedding breaks into lenses with shallow sloping floors. The
+  // fracture is discontinuous along strike. It wraps periodically,
+  // including when a long lens straddles either border of the tile.
+  const laminations=stream(seed,'sandstone','partings')
+  for(let j=0;j<23;j++){
+    const cx=laminations()*size,cy=laminations()*size
+    const half=(59+157*laminations())*mm,r=(3.6+12.9*laminations())*mm
+    const slope=(laminations()-.5)*.37,depth=.124+.39*laminations()
+    const bend=(laminations()-.5)*14*mm
+    for(let x=Math.ceil(cx-half);x<=cx+half;x++) {
+      const u=(x-cx)/half
+      const centre=cy+(x-cx)*slope+bend*u*u+mm*5*noise(x*32/size,cy*32/size,32)
+      const width=r*(1-u*u)
+      for(let y=Math.ceil(centre-width);y<centre+width;y++) {
+        const k=(x+size)%size+((y+size)%size)*size
+        const v=(y-centre)/width
+        const t=Math.max(0,Math.min(1,.54+1.63*noise(x*16/size,y*16/size,16)+.74*noise(x*64/size,y*64/size,64)))
+        const gap=Math.min((1+v)*.64,(1-v)*2.1)
+        const edge=Math.max(0,1-Math.abs(v+.41)*3.2)
+        const strength=(1-u*u)*t
+        relief[k]+=strength*depth*(edge*.41-gap)
+        rim[k]=Math.max(rim[k],edge*strength)
+      }
+    }
+  }
+  const height=k=>relief[k]-loss[k]*1.86
   for(let y=0,k=0;y<size;y++)for(let x=0;x<size;x++,k++) {
-    const dx=(relief[(x+size-1)%size+y*size]-relief[(x+1)%size+y*size])*3.29*mm
-    const dy=(relief[x+((y+size-1)%size)*size]-relief[x+((y+1)%size)*size])*3.29*mm
+    const dx=(height((x+size-1)%size+y*size)-height((x+1)%size+y*size))*3.29*mm
+    const dy=(height(x+((y+size-1)%size)*size)-height(x+((y+1)%size)*size))*3.29*mm
     const inv=.5/Math.sqrt(1+dx*dx+dy*dy)
     data[k*4]=byte(.5+dx*inv)
     data[k*4+1]=byte(.5+dy*inv)
-    data[k*4+2]=byte(.524+relief[k]+.135*rim[k])
+    data[k*4+2]=byte(.524+relief[k]+.047*rim[k]-.45*loss[k])
     data[k*4+3]=byte(rim[k])
   }
   return data

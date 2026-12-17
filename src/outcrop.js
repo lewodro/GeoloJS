@@ -1,6 +1,7 @@
 import { stream } from './geology.js';
 import {makeBanks} from './banks.js'
-import {gohrischField} from './gohrisch.js'
+import {facePriority,gohrischField,weatherLattice} from './gohrisch.js'
+import {weatherEdges} from './weather-edges.js'
 import {reduceWall} from './reduction.js'
 import {decimate} from './decimate.js'
 import {breakField,fracturePartition} from './detach.js'
@@ -41,7 +42,7 @@ const LODS = {
 // nearly planar faces on the individual corestones and join their roots
 // in the less exposed interior. Each stack has its own joint heights.
 function createOutcropField(rock,seed,cut,noise,formation) {
-  if(rock==='gohrisch')return gohrischField(seed,noise,cut,formation)
+  if(rock==='gohrisch')return gohrischField(seed,noise,formation)
   if(rock!=='granite')return makeBanks(rock,seed,noise,cut,formation)
   const form=stream(seed,'granite','corestones'),fracture=stream(seed,'granite','joints')
   const stacks=[
@@ -168,6 +169,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
     }
   }
 
+  if(field.rounded)weatherLattice(values,grid,cut)
   const raw = marchingTetrahedra({ ...grid, values, partition });
   raw.indices=bedrock(raw.indices,raw.positions.length/3)
   if(partition&&!partition.loose.length)throw RangeError('Fracture misses the sampled rock')
@@ -175,7 +177,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
   // exposed islands on the section so the refitted cut has no missing area.
   const loose=partition?(cut?partition.loose:bedrock(partition.loose,raw.positions.length/3)):null
   const surfaces=loose?raw.indices.concat(loose):raw.indices
-  const smoothed = field.rounded&&!cut?taubinSmooth(raw.positions,surfaces,2,.48,-.205):
+  const smoothed = field.rounded&&!cut?taubinSmooth(raw.positions,surfaces,1,.43,-.241):
     taubinSmooth(raw.positions,surfaces,smoothIterations);
   const cleanedIndices = collapseSlivers(smoothed, raw.indices);
   const initial = { positions: smoothed, indices: cleanedIndices };
@@ -206,6 +208,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
     compactIndices[i] = used[old];
   }
   const positions = Float32Array.from(compact);
+  if(field.dress&&!loose)field.dress(positions)
   registerCrest(positions,peak,cut,field.rounded)
   let detached
   if(loose) {
@@ -392,7 +395,7 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
   const level=lod==='near'?0:lod==='mid'?1:2
   // A cut with a removable slab has two rims. Reserve room for both at
   // distance so their fixed vertices cannot crowd out the cliff outline.
-  const limits=form==='alcove'?[10240,4096,1408]:elbe?[8192,3328,1152]:
+  const limits=form==='alcove'?[8960,3584,1216]:elbe?[7040,2816,960]:
     form==='wall'?[12288,4608,isCut&&detach?2304:1536]:[6912,2688,896]
   targetTriangles??=game?limits[level]:isCut?0:tier.targetTriangles
   // Apply the budget after the common crest
@@ -400,9 +403,11 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
   if(targetTriangles>0&&mesh.audit.triangles>targetTriangles) {
     const paired=game&&mesh.detached&&reduction==='quadric'
     const reduced=reduction==='quadric'?
-      decimate(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,sparse:game,locked:paired?breakRim(mesh):mesh.detached?.wallSeam}):
+      decimate(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,sparse:game,locked:paired?breakRim(mesh):mesh.detached?.wallSeam,
+        priority:elbe?facePriority(mesh.positions):null}):
       reduceWall(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,locked:mesh.detached?.bounds})
     if(reduced.indices.length<mesh.indices.length) {
+      if(elbe&&!mesh.detached)weatherEdges(reduced,cell,isCut,boundsOf(reduced.positions))
       const audit=auditMesh(reduced.positions,reduced.indices)
       if(!audit.boundaryEdges&&!audit.degenerateTriangles&&!audit.windingConflicts&&audit.signedVolume>0) {
         const slab=mesh.detached

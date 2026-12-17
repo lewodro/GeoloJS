@@ -1,6 +1,6 @@
 {
   "name": "geolojs",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Procedural outcrops, fractured stone and gravel for Three.js and headless geometry pipelines.",
   "license": "MIT",
   "repository": {
@@ -17,6 +17,7 @@
     "test:build": "npm run build && node tests/production-smoke.mjs",
     "benchmark:worker": "node tests/worker-benchmark.mjs",
     "benchmark:creek": "node tools/creek.mjs",
+    "benchmark:gohrisch": "node tools/gohrisch.mjs",
     "benchmark": "node tools/benchmark.mjs",
     "test:types": "tsc --noEmit --strict --module nodenext --target es2022 --skipLibCheck tests/types.ts",
     "test:visual": "npm run build && npm run test:views",

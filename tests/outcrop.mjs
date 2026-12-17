@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { outcrop } from '../src/outcrop.js';
 import { auditMesh } from '../src/landscaping-field.js';
+import {sharpFeatures,thinPatches} from './helpers/weathering.mjs'
 
 const peakCenters = [-4.35, -2.15, 0.25, 2.62, 4.72];
 
@@ -140,9 +141,21 @@ function faceDepth({positions:p,indices:i},x,y) {
   assert.ok(Number.isFinite(front))
   return front
 }
+// A blunt but wafer-thin shelf and a tall point are different defects.
+// Ensure each detector catches its own deliberately bad control.
+const plate={
+  positions:[0,.5,0,.3,.5,0,.3,.5,.3,0,.5,.3,0,.54,0,.3,.54,0,.3,.54,.3,0,.54,.3],
+  indices:[0,1,2,0,2,3,4,6,5,4,7,6],bounds:{min:[0,.5,0],max:[.3,.54,.3]}
+}
+assert.ok(thinPatches(plate,1)>0)
+const needle={
+  positions:[0,.4,0,.04,0,0,0,0,.04,-.04,0,0,0,0,-.04,0,-.4,0],
+  indices:[0,2,1,0,3,2,0,4,3,0,1,4,5,1,2,5,2,3,5,3,4,5,4,1],cellSize:.078
+}
+assert.equal(sharpFeatures(needle).tips,2)
 for(const form of ['wall','alcove']) {
   const plan={rock:'gohrisch',seed:42,profile:'game',form}
-  const target=form==='wall'?[8192,3328,1152]:[10240,4096,1408]
+  const target=form==='wall'?[7040,2816,960]:[8960,3584,1216]
   let near
   for(const [j,lod] of ['near','mid','far'].entries()) {
     const mesh=outcrop({...plan,lod})
@@ -153,6 +166,10 @@ for(const form of ['wall','alcove']) {
     assert.ok(Math.abs(mesh.audit.signedVolume/near.audit.signedVolume-1)<.035)
     assert.equal(mesh.audit.boundaryEdges+mesh.audit.windingConflicts+mesh.audit.degenerateTriangles,0)
     assert.ok(mesh.audit.signedVolume>10)
+    const shape=sharpFeatures(mesh)
+    assert.equal(shape.tips,0,form+' '+lod+' has a prominent needle')
+    assert.ok(shape.folds<12,form+' '+lod+' has too many folds above 135 degrees')
+    for(const axis of [0,1,2])assert.equal(thinPatches(mesh,axis),0,form+' '+lod+' has an unsupported fin along '+'xyz'[axis])
     if(form==='alcove') {
       assert.ok(mesh.bounds.max[1]>3.6)
       assert.ok(faceDepth(mesh,.26,2.77)-faceDepth(mesh,.26,1.28)>.62)

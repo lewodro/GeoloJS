@@ -6,13 +6,15 @@
 
 A red sandstone bed emerges from a hillside, breaks into slabs, rounds off in a creek and reappears as aggregate on a path. In **Section**, pull the detached slab out of the wall and slide it home again. Every point on the fresh fracture has a mate. Explore a thin shelf and a jointed pillar or switch to limestone for solution pockets and stepped benches and granite for rounded corestones.
 
+**Gohrisch** explores darker Elbe sandstone. The [low ledges](https://maxliebscher.github.io/GeoloJS/?rock=gohrisch) have a pale, recessed foot beneath a dark crust. The [alcove](https://maxliebscher.github.io/GeoloJS/?rock=gohrisch&form=alcove) has a sloping roof and smaller hollows in its rear wall. Orbit around the lip or open [the section](https://maxliebscher.github.io/GeoloJS/?rock=gohrisch&form=alcove&view=cut) to see their depth. Both are procedural interpretations of weathered rock forms. No site mesh or photographic atlas is required.
+
 The demo opens with **Game** geometry in a cool gray surround. Switch to [Woodland](https://maxliebscher.github.io/GeoloJS/?environment=woodland) to see the same stones in context. **Full** raises the geometry budget independently of the surroundings.
 
 ## Run locally
 
 Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8796/). Drag to orbit, scroll to zoom, use the crosshair to recenter and the play button for a short traverse. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit both optional scans. Start on a [shelf](https://maxliebscher.github.io/GeoloJS/?form=shelf), [cut pillar](https://maxliebscher.github.io/GeoloJS/?form=pillar&view=cut), [specimen group](https://maxliebscher.github.io/GeoloJS/?view=stones) or [measured field edge](https://maxliebscher.github.io/GeoloJS/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
 
-For a local installation run `npm pack` here, then `npm install /path/to/geolojs-0.3.0.tgz` in the consuming project. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+For a local installation run `npm pack` here, then `npm install /path/to/geolojs-0.3.1.tgz` in the consuming project. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
 
 ## One plan, three resolutions
 
@@ -39,6 +41,7 @@ All coordinates use local metres with Y up. Paths and polygons use [x, z]. Sizes
 - `piece(options)` returns centered positions and indices. Available kinds are `field`, `slab`, `boulder`, `talus`, `pebble`, `chip`, `menhir` and `capstone`. Age, weathering and transport range from 0 to 1. Set `toolMarks: true` for small strike marks.
 - Set `segments` to a multiple of eight between 8 and 64 for a close-up stone. Six welded charts sample intersections of sloped joint planes. At the three tiers a chart uses `segments`, `segments / 2` or `segments / 4` divisions per edge, giving 12 times the squared division count in triangles per stone. Use this selectively for large, visible pieces.
 - `outcrop({ rock, seed, lod, cut, form })` returns connected bedrock, a crest landmark, metric lattice spacing, bounds and a topology audit. A vertical cut retains the positive-Z half at z = 0. Bedding continues across that face. All rock types support `wall`. Red sandstone also offers `shelf` and `pillar`. The reference wall is roughly 12 m wide.
+- Use `outcrop({ rock: 'gohrisch', form: 'alcove', profile: 'game' })` for a roughly four-metre high alcove. Its triangle targets are 10,240 / 4,096 / 1,408. The low Gohrisch `wall` targets 8,192 / 3,328 / 1,152. Use the same rock key for pieces, talus, gravel and the material. `elbeBed(x,y,z)` returns height relative to the gently dipping beds.
 - A positive `cliff.targetTriangles` requests a reduction pass. The default `quadric` mode selects existing vertices, checks local connectivity and face orientation, and protects the summit, cut plane and both sides of the break. Set `reduction: 'midpoint'` for the earlier reducer. A budget can be exceeded to preserve topology. Zero disables reduction. The library defaults to `profile: 'full'` with a 63,000 triangle target for an uncut mid-tier wall.
 - Supply `source: [x,y,z]` on a loose piece to preserve the original geological coordinates during placement. The source locates its centre before movement. Local `roll` around X precedes `tilt` around Z, followed by `yaw` in XZ and translation. Menhirs receive a quarter turn from their original horizontal orientation. The piece is generated separately from the wall. A source location does not subtract a matching volume from the wall.
 - `finish(shape, rock)` adds linear RGB colors, unit normals and material identity. `compile` combines these arrays into one indexed buffer per occupied XZ cell and rock type. By default the entire plan occupies one cell. Set `cellSize` in metres to subdivide. Cell membership follows the piece center.
@@ -158,7 +161,9 @@ if (next) {
 
 Use Three's WebGPURenderer with either backend for the node material. Provide caller-owned repeating `map`, `normalMap` and `roughnessMap` for metric triplanar texturing. With the classic WebGLRenderer, use `mesh(cell)` for vertex colors or `addTriplanarProjection` on a MeshStandardMaterial with maps. Optional generated maps are documented in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-For fewer texture reads, pass `normalRoughness` for the base and `erosion: { normalHeight, tile: 1 }` for fine relief. Both linear maps store OpenGL tangent-space normal X and Y in red and green. Blue holds roughness in the first map and height in the second. The example packs these once on load and shares the erosion map across rock types.
+For fewer texture reads, pass `normalRoughness` for the base and `erosion: { normalHeight, tile: 1 }` for fine relief. Both linear maps store OpenGL tangent-space normal X and Y in red and green. Blue holds roughness in the first map and height in the second. The example packs these once on load.
+
+Gohrisch uses `erosion: { normalHeight: sandstonePoreTexture(), tile: .72 }`. The optional base map is shared with red sandstone. The cavities and the pore texture are generated. For the raw 0.72 m tile, `sandstonePores(size, seed)` returns linear RGBA bytes, with the rim mask in alpha. The demo's `?synthetic` option works for both Gohrisch forms.
 
 The module worker transfers typed arrays. A newer job terminates its predecessor and resolves that request with null. A lower revision cannot displace a newer one. Keep the existing mesh visible until replacement buffers arrive. Check your current world revision again after any asynchronous texture work. Call `jobs.cancel()` on teardown. The host owns all geometry and material disposal.
 

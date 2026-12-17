@@ -9,6 +9,7 @@ export function sediment(x,y,z) {
 
 export const lithologies = {
   sandstone: {color:[.301,.143,.098], roughness:.91, tile:1.2},
+  gohrisch: {color:[.166,.152,.133], roughness:.94, tile:1.58},
   limestone: {color:[.394,.371,.307], roughness:.84, tile:1.1},
   granite: {color:[.246,.235,.213], roughness:.83, tile:1.15}
 }
@@ -25,12 +26,28 @@ export function stream(seed,id,channel) {
   }
 }
 
-export function grain(rock,x,y,z,h=sediment(x,y,z)) {
+export function grain(rock,x,y,z,h=rock==='gohrisch'?elbeBed(x,y,z):sediment(x,y,z)) {
   const fine=Math.sin(58*x+137*y+31*z)*Math.cos(111*z-41*x)
+  if(rock==='gohrisch')return .97+.044*fine+.052*Math.sin(16*h+.61*Math.sin(7*x+4*z))
   if(rock==='granite') return 1+.056*fine+.09*Math.sin(x*2.7-z*2.1+y*.64)
   if(rock==='limestone') return .95+.065*Math.sin(11*h)+.07*fine
   const phase=(h+.125*Math.sin(h*3.13+.47))*2*Math.PI/.47
   return 1.034-.058*Math.cos(phase)+.033*Math.sin(h*36+.5)+.028*Math.cos(h*95)+.037*fine
+}
+
+// Gently dipping pale sand, separated by erodible seams. Both the rock
+// field and the color field address the beds in the original coordinates.
+export function elbeBed(x,y,z) {
+  return y-.045*x+.023*z+.037*Math.sin(1.7*x-.51*z)+.011*Math.sin(3.9*x+.93*z)
+}
+
+function elbeMineral(x,h,z) {
+  const u=x+.34*z
+  const wash=.5+.5*Math.sin(2.16*u+.55*Math.cos(4.1*h)+Math.sin(z*1.67))
+  const pale=Math.max(0,1-Math.abs(h-1.23+.055*Math.sin(3*u))/.205)*(.38+.62*wash)
+  const oxide=Math.max(0,1-Math.abs(h-.66-.11*Math.sin(2*u))/.112)*wash
+  const stain=.655+.353*wash+.25*pale
+  return [stain+.18*oxide+.021,stain-.119*oxide+.104*pale+.07,stain-.22*oxide+.14*pale+.101*(1-wash)]
 }
 
 // Bleached sandstone pinches out into the ferruginous matrix. Its lenses
@@ -62,9 +79,9 @@ export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone
   }
   for(let j=0;j<p.length;j+=3) {
     const len=Math.hypot(normals[j],normals[j+1],normals[j+2])||1
-    const h=sediment(q[j],q[j+1],q[j+2])
+    const h=rock==='gohrisch'?elbeBed(q[j],q[j+1],q[j+2]):sediment(q[j],q[j+1],q[j+2])
     const base=grain(rock,q[j],q[j+1],q[j+2],h)*tint
-    const bands=rock==='sandstone'?mineral(q[j],h,q[j+2]):null
+    const bands=rock==='sandstone'?mineral(q[j],h,q[j+2]):rock==='gohrisch'?elbeMineral(q[j],h,q[j+2]):null
     for(let k=0;k<3;k++){
       normals[j+k]/=len
       colors[j+k]=color[k]*base*(bands?bands[k]:1)

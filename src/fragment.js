@@ -41,12 +41,12 @@ const square=x=>x*x
 // A stone is the intersection of two sets of leaning joints, the bedding
 // and a handful of shorter cuts. Grain loss, bedding-plane retreat and
 // tool strikes act on this envelope in the local coordinates of the block.
-function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
+function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks,size=[1,.6,.8]}) {
   const r=stream(seed,id,'piece-form'),f=stream(seed,id,'piece-fractures'),tools=stream(seed,id,'piece-tools')
   const noise=createRockNoise(Math.floor(r()*4294967295))
   const slab=kind==='slab'||kind==='capstone',standing=kind==='menhir'
   const bedded=slab||standing,washed=kind==='pebble',boulder=kind==='boulder'
-  const granite=rock==='granite',karst=rock==='limestone'
+  const granite=rock==='granite',karst=rock==='limestone',gohrisch=rock==='gohrisch'
   const yaw=(r()-.5)*(bedded?.38:1.04),c=Math.cos(yaw),s=Math.sin(yaw)
   const lean=(r()-.5)*.49,taper=standing?.24+r()*.13:(r()-.5)*.27
   const soft=clamp(.056+weathering*.31+age*.12+transport*.44+(granite?.14:0),.04,.98)
@@ -108,6 +108,14 @@ function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
       retreat+=sides*groove*(.018+soft*.067)*(.97+rough)*(slab?.54:1)
       const softBed=1-Math.abs(h+.084*Math.sin(1.74*X+.83*Z)+.13*fracture-.34*side)*5.91
       retreat+=Math.max(0,softBed)*(.048+.084*soft)*sides
+      if(gohrisch&&(kind==='field'||boulder||slab||kind==='capstone')) {
+        const blockScale=clamp((Math.max(...size)-.48)/.7,0,1)
+        const worn=weathering*blockScale*(1-.35*transport)
+        const layer=8.4*(h+.024*Math.sin(1.7*X+.83*Z)+.018*fracture)+phase*.72
+        const undercut=Math.max(0,1-Math.abs(Math.sin(layer))*3.6)
+        const sideExposure=Math.pow(1-Math.min(.94,Math.abs(Y)),.7)
+        retreat+=sides*sideExposure*undercut*(.009+.018*soft)*worn
+      }
     }
     if(!washed&&!standing)for(const loss of scars){
       const along=(loss.axis?X:Z)-loss.center

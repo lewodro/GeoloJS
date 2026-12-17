@@ -26,7 +26,8 @@ async function run(mode){
     if(['warning','error'].includes(m.type()))console.log(m.type(),m.text().slice(0,650))
     if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
   })
-  const startView=['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':''
+  const startView=['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
+    mode==='gohrisch'?'&rock=gohrisch':''
   await page.goto(url+'?qa&'+(mode==='gpu'?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
   async function ready(){
     await page.waitForSelector('canvas[data-ready]',{timeout:90000})
@@ -105,6 +106,32 @@ async function run(mode){
     }),'The sandstone section must remain visible in portrait')
     await page.click('[data-view=stones]')
     await shot('phone-stones')
+    assert.equal(errors.length,0)
+  } else if(mode==='gohrisch') {
+    assert.equal(await page.locator('#form').inputValue(),'wall')
+    assert.equal(await page.locator('h1').innerText(),'Gohrisch sandstone')
+    await page.selectOption('#form','alcove')
+    await shot('gohrisch-alcove')
+    const check=await page.evaluate(()=>{
+      const stones=study.scene.children.at(-1).children.filter(m=>m.userData.ranges)
+      const wall=stones[0].userData.ranges.find(r=>r.id==='cliff')
+      return {draws:stones.length,wall:wall.count/3,total:stones[0].geometry.index.count/3}
+    })
+    assert.equal(check.draws,1)
+    assert.ok(check.wall>0&&check.wall<=10240&&check.total<24000)
+    await page.click('[data-view=cut]')
+    await shot('gohrisch-cut')
+    assert.equal(await page.locator('canvas').getAttribute('data-hidden'),'0')
+    await page.click('[data-view=stones]')
+    await shot('gohrisch-specimens')
+    await page.click('[data-view=outcrop]')
+    await ready()
+    await page.setViewportSize({width:390,height:844})
+    await shot('gohrisch-phone')
+    assert.ok(await page.evaluate(()=>document.querySelector('#palette').getBoundingClientRect().right<=innerWidth))
+    await page.click('[data-rock=sandstone]')
+    await ready()
+    assert.equal(await page.locator('#form').inputValue(),'wall')
     assert.equal(errors.length,0)
   } else if(mode==='bank') {
     await page.click('[data-view=field]')
@@ -342,10 +369,12 @@ async function run(mode){
   } else if(mode==='gpu') {
     await page.selectOption('#lod','far')
     await shot('gpu-far')
-    for(const rock of ['limestone','granite']){
+    for(const rock of ['limestone','granite','gohrisch']){
       await page.click('[data-rock='+rock+']')
       await shot('gpu-'+rock)
     }
+    await page.selectOption('#form','alcove')
+    await shot('gpu-alcove')
     assert.equal(errors.length,0)
   } else if(mode==='quick'||mode==='raw') {
     assert.equal(errors.length,0)

@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {mesh} from '../src/three.js'
 import {visibleIndices} from '../src/buried.js'
-import {stoneMaterial,weatherTexture,laminaTexture} from '../src/webgpu.js'
+import {stoneMaterial,weatherTexture,laminaTexture,sandstonePoreTexture} from '../src/webgpu.js'
 import {GeologyWorker,RefinementWorker} from '../src/client.js'
 import {planLandscaping} from '../src/landscaping-planner.js'
 import {makePlan,setting} from './world.js'
@@ -17,13 +17,16 @@ const views={
   stones:['03 / SPECIMENS','Standing stone, capstone, slab and river cobble',[2.33,2.96,7.99],[-.36,.93,.22]],
   field:['04 / FIELD EDGE','Six runs with a clear farm entrance',[-16,22,33],[-2.25,1,-6]]
 }
-const names={sandstone:'Red sandstone',limestone:'Limestone',granite:'Granite'}
-for(const [key,allowed] of Object.entries({view:Object.keys(views),rock:Object.keys(names),form:['wall','pillar','shelf'],environment:['graybox','woodland'],
+const names={sandstone:'Red sandstone',gohrisch:'Gohrisch sandstone',limestone:'Limestone',granite:'Granite'}
+for(const [key,allowed] of Object.entries({view:Object.keys(views),rock:Object.keys(names),form:['wall','pillar','shelf','alcove'],environment:['graybox','woodland'],
   profile:['game','full'],lod:['near','mid','far'],slope:['real','steep','level','reverse']})) {
   const value=params.get(key)
   if(allowed.includes(value))state[key]=value
 }
 if(params.has('seed')&&Number.isSafeInteger(+params.get('seed')))state.seed=+params.get('seed')
+if(state.form==='alcove'&&!params.has('rock'))state.rock='gohrisch'
+if(params.has('legacy')&&state.rock==='gohrisch')state.rock='sandstone'
+if(params.has('legacy'))$('[data-rock=gohrisch]').hidden=true
 const canvas=$('canvas'),stats=$('#stats')
 const separation=$('#separation')
 if(params.has('pull'))separation.value=params.get('pull')
@@ -45,7 +48,8 @@ sun.shadow.mapSize.set(2048,2048)
 sun.shadow.normalBias=.006
 sun.shadow.bias=-.000015
 sun.shadow.autoUpdate=false
-scene.add(sun,sun.target,new T.HemisphereLight(0xd3e7ff,0xbdb6b0,2.23))
+const skyLight=new T.HemisphereLight(0xd3e7ff,0xbdb6b0,2.23)
+scene.add(sun,sun.target,skyLight)
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 renderer.toneMapping=T.ACESFilmicToneMapping
@@ -53,7 +57,7 @@ renderer.toneMappingExposure=1.03
 const worker=new GeologyWorker(),materials=new Map(),textures=new Map()
 const scans=!params.has('synthetic')
 const weather=weatherTexture()
-let laminae,erosionMap
+let laminae,erosionMap,sandstoneRelief
 let world,revision=0,frame=0,last=-Infinity,motion=null,ready=false,completed=0
 let section=null
 // Exploded view of the same joint at the section plane. Translation only.
@@ -139,6 +143,12 @@ function reset() {
     camera.position.set(-7.49,3.54,13.85)
     controls.target.set(-.55,1.94,.97)
   }
+  if(state.rock==='gohrisch'&&['outcrop','cut'].includes(state.view)){
+    const cut=state.view==='cut',alcove=state.form==='alcove'
+    camera.position.fromArray(alcove?(cut?[-3,2.7,-9.6]:[.89,2.25,10.48]):
+      (cut?[-3,2.28,-7.7]:[-2.09,1.64,8.29]))
+    controls.target.set(alcove?-.55:-.14,alcove?2.03:1.04,cut?0:.58)
+  }
   if(state.rock==='sandstone'&&['outcrop','cut'].includes(state.view)){
     const cut=state.view==='cut'
     if(state.form==='shelf'){
@@ -198,36 +208,40 @@ async function packSurface(normal,scalar,channel,anisotropy) {
   return tex
 }
 function loadMaps(rock) {
-  const files=scans&&rock==='sandstone'?['diff','nor_gl','rough'].map(type=>'rock_face_'+type+'_1k.jpg'):
-    ['albedo','normal-opengl','roughness'].map(type=>rock+'-'+type+'.webp')
-  if(scans)erosionMap??=packSurface('rock_pitted_mossy_nor_gl_1k.jpg','rock_pitted_mossy_disp_1k.jpg',0,2)
-  if(!textures.has(rock))textures.set(rock,Promise.all([
+  const source=rock==='gohrisch'?'sandstone':rock
+  const files=scans&&source==='sandstone'?['diff','nor_gl','rough'].map(type=>'rock_face_'+type+'_1k.jpg'):
+    ['albedo','normal-opengl','roughness'].map(type=>source+'-'+type+'.webp')
+  if(rock==='gohrisch')sandstoneRelief??=sandstonePoreTexture(768)
+  else if(scans)erosionMap??=packSurface('rock_pitted_mossy_nor_gl_1k.jpg','rock_pitted_mossy_disp_1k.jpg',0,2)
+  if(!textures.has(source))textures.set(source,Promise.all([
     new T.TextureLoader().loadAsync(asset(files[0])).then(tex=>{
       tex.colorSpace=T.SRGBColorSpace
       tex.wrapS=tex.wrapT=T.RepeatWrapping
       tex.anisotropy=4
       return tex
     }),
-    packSurface(files[1],files[2],1,2),erosionMap
+    packSurface(files[1],files[2],1,2)
   ]))
-  return textures.get(rock)
+  return Promise.all([textures.get(source),rock==='gohrisch'?sandstoneRelief:erosionMap])
+    .then(([[map,normal],surface])=>[map,normal,surface])
 }
 async function material(rock) {
   if(params.has('raw'))return new T.MeshStandardMaterial({vertexColors:true,roughness:.92})
   const wild=state.view==='outcrop'
   const occlusion=state.view!=='field'&&!params.has('legacy')
   const sourceCoordinates=(wild||state.view==='stones'||(state.view==='cut'&&state.rock==='sandstone'&&state.form==='wall'))&&!params.has('legacy')
-  const formation=rock==='sandstone'&&(wild||state.view==='cut')?state.form:'wall'
+  const sandstone=rock==='sandstone'||rock==='gohrisch'
+  const formation=sandstone&&(wild||state.view==='cut')?state.form:'wall'
   const key=rock+'/'+wild+'/'+occlusion+'/'+sourceCoordinates+'/'+formation
   if(!materials.has(key)) materials.set(key,(async()=>{
     const [map,normalRoughness,normalHeight]=await loadMaps(rock)
-    const erosion=normalHeight?{normalHeight,tile:1,strength:rock==='granite'?.65:.89,
+    const erosion=normalHeight?{normalHeight,tile:rock==='gohrisch'?.72:1,strength:rock==='granite'?.65:rock==='gohrisch'?1.14:.89,
       stochastic:occlusion&&params.has('stochastic')}:null
     if(rock==='sandstone')laminae??=laminaTexture()
     return stoneMaterial(rock,{map,normalRoughness,weather,erosion,waterline:wild?-.09:null,
-      tile:scans&&rock==='sandstone'?2.38:undefined,faceScan:scans&&rock==='sandstone',
-      moss:wild?.94:occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
-      joints:occlusion&&formation==='wall',formation,laminae:rock==='sandstone'?laminae:null})
+      tile:scans&&sandstone?2.38:undefined,faceScan:scans&&sandstone,
+      moss:wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
+      joints:occlusion&&(formation==='wall'||rock==='gohrisch'),formation,laminae:rock==='sandstone'?laminae:null})
   })())
   return materials.get(key)
 }
@@ -263,7 +277,14 @@ async function build(home=false) {
   $('#profile').hidden=!['outcrop','cut'].includes(view)||params.has('legacy')
   $('#profile').value=state.profile
   $('#turn').hidden=view!=='cut'
-  $('#form').hidden=rock!=='sandstone'||!['outcrop','cut'].includes(view)||params.has('legacy')
+  const elbe=rock==='gohrisch'
+  const forms=elbe?['wall','alcove']:['wall','shelf','pillar']
+  if(!forms.includes(state.form))state.form='wall'
+  for(const opt of $('#form').options) {
+    opt.hidden=!forms.includes(opt.value)
+    if(opt.value==='wall')opt.textContent=elbe?'Ledges':'Wall'
+  }
+  $('#form').hidden=(!elbe&&rock!=='sandstone')||!['outcrop','cut'].includes(view)||params.has('legacy')
   $('#form').value=state.form
   for(const key of ['view','rock']) for(const el of document.querySelectorAll('[data-'+key+']'))
     el.setAttribute('aria-pressed',el.dataset[key]===state[key])
@@ -292,7 +313,7 @@ async function build(home=false) {
       for(let j=0;j<ranges[0].vertices;j++)visibility[j]=.5+.5*normals[3*j+1]
     }
     const next=setting(plan,view,result,weather,aggregate,camera,environment)
-    if(view==='outcrop'&&!game&&!params.has('debug')&&!params.has('raw')&&!params.has('flatMoss')) {
+    if(view==='outcrop'&&!elbe&&!game&&!params.has('debug')&&!params.has('raw')&&!params.has('flatMoss')) {
       const moss=mossCover(plan,result,weather)
       if(moss){moss.layers.set(1);next.add(moss)}
     }
@@ -326,6 +347,15 @@ async function build(home=false) {
     sun.position.set(view==='cut'?10:11.9,10.15,view==='cut'?-9:7.85).multiplyScalar(field?2:1)
     const studio=view==='stones'||view==='cut'
     if(studio)sun.position.x=-6
+    const soft=elbe&&view==='outcrop'
+    if(soft)sun.position.set(-9.57,9.2,9.3)
+    sun.intensity=soft?2.36:3.46
+    skyLight.intensity=soft?3.16:2.23
+    skyLight.color.set(soft?0xe5edfa:0xd3e7ff)
+    skyLight.groundColor.set(soft?0xcebcad:0xbdb6b0)
+    if(soft)rim.position.set(-5.71,1.98,9.3)
+    else rim.position.set(-5.3,6.1,-8.7)
+    rim.intensity=soft?.97:1.42
     scene.fog=view==='outcrop'?new T.Fog(0x9aaca1,camera.aspect<1.1?20:11.83,39):field?new T.FogExp2(0xd2d8ca,.005):new T.Fog(0x282e2d,view==='cut'?14:8.46,view==='cut'?23:15)
     scene.background.set(view==='outcrop'?0xdce9ef:studio?0x282e2d:0x333e39)
     rim.visible=stage
@@ -339,7 +369,9 @@ async function build(home=false) {
     $('#eyebrow').textContent=views[view][0]
     $('h1').textContent=names[rock]
     const captions={shelf:'Thin beds and a projecting ledge',pillar:'An isolated pillar split by steep joints'}
-    $('#caption').textContent=slice?'Slide the slab along the exposed cut':view!=='outcrop'?views[view][1]:rock==='sandstone'?captions[state.form]??views[view][1]:'Jointed rock, fresh falls and river gravel'
+    $('#caption').textContent=slice?'Slide the slab along the exposed cut':view!=='outcrop'?views[view][1]:
+      elbe?(state.form==='alcove'?'A sheltered alcove with honeycomb weathering':'Dark ledges and pale, undercut beds'):
+      rock==='sandstone'?captions[state.form]??views[view][1]:'Jointed rock, fresh falls and river gravel'
     const {drawCalls}=result.metrics,triangles=result.metrics.triangles-hidden
     canvas.dataset.hidden=hidden
     canvas.dataset.closedTriangles=result.metrics.triangles
@@ -365,7 +397,7 @@ $('#reset').onclick=reset
 $('#move').onclick=()=>{
   if(motion){stop();return}
   motion={from:camera.position.clone()}
-  if(state.view==='outcrop'&&camera.position.z>4) {
+  if(state.view==='outcrop'&&camera.position.z>4&&state.rock!=='gohrisch') {
     // Trace the deposit down to the actual slab, across the creek and
     // onto the crushed path. Keep focus and camera on separate splines.
     const path=(start,points)=>new T.CatmullRomCurve3([start.clone(),...points.map(p=>new T.Vector3(...p)),start.clone()])

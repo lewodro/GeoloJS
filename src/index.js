@@ -4,12 +4,14 @@ import {bakeOcclusion} from './occlusion.js'
 export {bakeOcclusion}
 import {outcrop} from './outcrop.js'
 import {finish,lithologies,stream} from './geology.js'
+import {elbeTraces} from './gohrisch.js'
 import {settle,fixedSurface} from './contact.js'
 import {planSections,lining,excluded} from './plan.js'
 export {piece,outcrop}
 export * from './geology.js'
 export {gravelData} from './gravel.js'
 export {laminaData} from './laminae.js'
+export {sandstonePores} from './sandstone-pores.js'
 export {visibleIndices} from './buried.js'
 export * from './contact.js'
 export * from './plan.js'
@@ -136,7 +138,8 @@ export function compile(input={}) {
   for(const c of cells) {
     if(input.joints&&c.material!=='granite') {
       const s=cliff?.seed??seed
-      c.joints=jointTraces(c.rockPositions??c.positions,Number.isFinite(s)?Math.trunc(s):42)
+      const traces=c.material==='gohrisch'?elbeTraces:jointTraces
+      c.joints=traces(c.rockPositions??c.positions,Number.isFinite(s)?Math.trunc(s):42,cliff?.form)
       bytes+=c.joints.byteLength
     }
     if(input.occlusion) {

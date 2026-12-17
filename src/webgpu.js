@@ -3,6 +3,7 @@ import {vec2,vec3,vec4,texture,positionWorld,normalWorldGeometry,cameraPosition,
 import {lithologies} from './geology.js'
 import {weatherData} from './weather.js'
 import {laminaData} from './laminae.js'
+import {sandstonePores} from './sandstone-pores.js'
 
 export function weatherTexture(size=512,seed=357) {
   return periodic(weatherData(size,seed),size)
@@ -10,6 +11,10 @@ export function weatherTexture(size=512,seed=357) {
 
 export function laminaTexture(size=768,seed=421) {
   return periodic(laminaData(size,seed),size)
+}
+
+export function sandstonePoreTexture(size=512,seed=217) {
+  return periodic(sandstonePores(size,seed),size)
 }
 
 function periodic(bytes,size) {
@@ -71,9 +76,13 @@ export function stoneMaterial(rock,{
     .add(p.x.mul(2.4).sub(p.z.mul(.71)).sin().mul(.011))
   const bedding=h.add(h.mul(3.1).add(p.x.mul(.79)).add(p.z.mul(.66)).sin().mul(.022))
     .add(p.x.mul(2.2).add(p.z.mul(1.41)).sin().mul(.014))
-  const y=rock==='sandstone'?bedding:p.y
+  const elbe=rock==='gohrisch'
+  const y=elbe?p.y.sub(p.x.mul(.045)).add(p.z.mul(.023))
+    .add(p.x.mul(1.7).sub(p.z.mul(.51)).sin().mul(.037))
+    .add(p.x.mul(3.9).add(p.z.mul(.93)).sin().mul(.011)):rock==='sandstone'?bedding:p.y
   const coords=[vec3(p.z,y,p.x).xy.div(tile),p.xz.div(tile),vec3(p.x,y,p.z).xy.div(tile)]
-  const powers=stoneNormal.abs().pow(4),w=powers.div(powers.dot(vec3(1)))
+  const projection=elbe?mix(stoneNormal.abs(),dFdx(p).cross(dFdy(p)).normalize().abs(),.35):stoneNormal.abs()
+  const powers=projection.pow(4),w=powers.div(powers.dot(vec3(1)))
   const blend=(a,b,c)=>a.mul(w.x).add(b.mul(w.y)).add(c.mul(w.z))
   const sample=m=>coords.map(uv=>texture(m,uv))
   let color=attribute('color','vec3')
@@ -81,7 +90,8 @@ export function stoneMaterial(rock,{
     const albedo=blend(...sample(map)).rgb
     // The optional face scan is a dark iron-rich stone. Normalize channels
     // against its mean in linear space before reapplying local iron content.
-    const modulation=faceScan?albedo.mul(vec3(4.77,8.48,11.67)).add(vec3(.396,.476,.58)).clamp(.32,2.12):rock==='sandstone'?
+    const modulation=elbe&&faceScan?vec3(albedo.r.mul(3.47).add(.642).clamp(.48,1.52)):
+      faceScan?albedo.mul(vec3(4.77,8.48,11.67)).add(vec3(.396,.476,.58)).clamp(.32,2.12):rock==='sandstone'?
       mix(vec3(albedo.r.mul(1.25).add(.43)),albedo.mul(1.82).add(.36),.37):
       rock==='granite'?albedo.mul(1.61).add(.37):albedo.mul(2.18).add(.17)
     color=color.mul(modulation)
@@ -124,7 +134,9 @@ export function stoneMaterial(rock,{
     exposed=age.mul(.56).add(.19).mul(erosion.strength??1)
     const [a,b,c]=samples.map(t=>t.xy.mul(2).sub(1))
     poresNormal=blend(vec3(0,a.y,a.x),vec3(b.x,0,b.y),vec3(c.x,c.y,0))
-    color=color.mul(depth.sub(.51).mul(.44).sub(pit.mul(.4)).mul(exposed).add(1))
+    const wear=elbe?depth.sub(.51).mul(1.43).sub(pit.mul(.317)).clamp(-.89,.63):
+      depth.sub(.51).mul(.44).sub(pit.mul(.4))
+    color=color.mul(wear.mul(exposed).add(1))
   }
   if(weather) {
     // Independent horizontal and dip coordinates prevent the virtual
@@ -197,6 +209,49 @@ export function stoneMaterial(rock,{
       color=mix(color,color.mul(vec3(1.39,1.71,1.94)),seam)
       bump=bump.add(vec3(-.085,1,.04).mul(relief).mul(strata).mul(.93))
     }
+    if(elbe) {
+      // Grey-black case hardening survives on exposed noses. Breaches
+      // reveal a chalky, more porous interior with small rusty margins.
+      const ledges=formation!=='alcove'
+      const mature=age.mul(1.18).clamp(0,1)
+      const cliffFace=smoothstep(.22,.85,stoneNormal.y.abs()).oneMinus()
+      const drift=medium.r.sub(.5).mul(.093).add(small.r.sub(.5).mul(.041))
+      const h=y.add(drift).add(large.g.sub(.5).mul(.11))
+      const throat=ledges?h:h.sub(p.x.mul(.82)).add(p.x.mul(p.x).mul(.119)).sub(1.19)
+      const channel=smoothstep(.017,.197,throat.sub(1.35).abs()).oneMinus()
+      const recess=ledges?smoothstep(.018,.138,h.sub(1.03).abs()).oneMinus()
+        .max(smoothstep(.035,.197,h.sub(.598).abs()).oneMinus()):float(0)
+      const roughPatch=medium.g.mul(.47).add(small.r.mul(.26)).add(small.g.mul(.27))
+      const breakUp=roughPatch.sub(.5).mul(.37).add(pores.mul(.088))
+      const soot=film.mul(.39).add(large.r.mul(.32)).add(medium.r.mul(.29))
+        .add(seep.mul(.239)).add(channel.mul(.323)).add(recess.mul(.188))
+        .add(smoothstep(-.73,.02,stoneNormal.y).oneMinus().mul(.139))
+        .add(breakUp).add(ledges?.015:.048)
+      const skin=smoothstep(.474,.642,soot).mul(mature)
+      const dark=vec3(.155,.196,.221).mul(variation.mul(.45).add(.747))
+      const shell=vec3(.855,.923,.945).mul(medium.r.mul(.38).add(.81))
+      const bare=vec3(1.46,1.36,1.17)
+      const worn=mix(bare,mix(shell,dark,skin),mature)
+      const bleach=smoothstep(.562,.71,medium.r.mul(.42).add(large.g.mul(.36))
+        .add(small.r.mul(.22)).add(breakUp).add(visibility.mul(.101))
+        .add(ledges?smoothstep(.056,.2,h.sub(1.25).abs()).oneMinus().mul(.22):channel.mul(.047)))
+        .mul(skin.mul(-.91).add(1)).mul(mature)
+      const rust=smoothstep(.432,.585,medium.g.mul(.78).add(large.r.mul(.22)).add(pores.mul(.14)))
+        .mul(smoothstep(.014,.103,h.sub(.704).abs()).oneMinus().mul(ledges?.5:.03).max(seep.mul(.47))).mul(mature)
+      const quartz=smoothstep(.62,.85,small.b.add(spalls.mul(.145))).mul(bleach.add(.19))
+      const record=weatherAt(vec2(p.x.add(p.z.mul(.67)).mul(.27),h.mul(.526))).a
+      const bedding=record.sub(.5).mul(ledges?.37:.16).mul(cliffFace)
+      const speckle=small.b.sub(.49).mul(.86).add(small.g.sub(.5).mul(.33))
+      const cap=ledges?float(0):smoothstep(2.4,3.5,h).mul(smoothstep(-1.38,.67,p.x).oneMinus())
+      const foot=ledges?smoothstep(.03,.94,h).oneMinus().mul(.36):float(0)
+      const crownWash=mix(vec3(1),vec3(1.54,1.27,.854),cap.mul(mature))
+      color=color.mul(mix(worn,vec3(1.71,1.96,2.12),bleach.max(foot))).mul(crownWash)
+        .mul(mix(vec3(1),vec3(1.31,.685,.307),rust))
+        .mul(quartz.mul(.71).add(1)).mul(bedding.add(1)).mul(speckle.add(1))
+      rough=rough.add(.123).sub(skin.mul(.076))
+      bump=bump.add(vec3(-.045,1,.023).mul(bedding).mul(.86))
+        .add(vec3(small.g,small.b,small.r).sub(.5).mul(.39))
+    }
     if(rock==='granite') {
       // Separate centimetre-scale oxidation from feldspar and dark mica.
       // Mipmapped crystal noise keeps distant corestones free of speckle.
@@ -227,13 +282,14 @@ export function stoneMaterial(rock,{
     const exposure=smoothstep(.18,.92,n.y)
     const bank=waterline===null?float(0):smoothstep(.15,1.17,world.y.sub(waterline)).oneMinus()
     const source=variation.mul(.73).add(exposure.mul(.194)).add(visibility.oneMinus().mul(.071))
-      .add(bank.mul(.235)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.045))
+      .add(bank.mul(elbe?.064:.235)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.045))
     const eroded=source.add(pores.mul(.1)).add(small.g.sub(.5).mul(.26))
-    matte=smoothstep(.598,.708,eroded).mul(moss).mul(wet.oneMinus()).mul(age.mul(1.23).min(1))
+    matte=smoothstep(elbe?.613:.598,elbe?.754:.708,eroded).mul(moss).mul(wet.oneMinus()).mul(age.mul(1.23).min(1))
     crust=smoothstep(.645,.736,medium.r.mul(.33).add(small.r.mul(.34)).add(large.g.mul(.33)).add(pores.mul(.17))).mul(moss).mul(wet.oneMinus()).mul(age)
-    const lichen=vec3(.44,.411,.283).mul(small.g.mul(1.2).add(.47))
+    const lichen=(elbe?vec3(.225,.227,.157):vec3(.44,.411,.283)).mul(small.g.mul(1.2).add(.47))
     color=mix(color,lichen,crust.mul(.43))
-    const mossColor=mix(vec3(.008,.015,.003),vec3(.089,.136,.021),smoothstep(.24,.81,small.g.add(pores.mul(.44))))
+    const mossColor=mix(elbe?vec3(.018,.021,.009):vec3(.008,.015,.003),
+      elbe?vec3(.115,.139,.058):vec3(.089,.136,.021),smoothstep(.24,.81,small.g.add(pores.mul(.44))))
     const grazing=n.dot(cameraPosition.sub(world).normalize()).abs().oneMinus().clamp(0,1).pow(3)
     // Fine shoots resolve as height variation nearby. A soft grazing
     // response remains when those heights collapse to one filtered sample.
@@ -247,7 +303,7 @@ export function stoneMaterial(rock,{
     color=mix(color.mul(vec3(.77,.91,1.14)),color.mul(vec3(1.03,1.01,.92)),oxidized)
   }
   mat.colorNode=color.mul(visibility.mul(.202).add(.84))
-  if(occlusion)mat.aoNode=visibility.mul(.64).add(.36)
+  if(occlusion)mat.aoNode=elbe?visibility.mul(.46).add(.54):visibility.mul(.64).add(.36)
   mat.roughnessNode=rough.clamp(.18,1)
   const diagnostic={moisture:wet,lichen:crust,moss:matte,roughness:rough,accessibility:visibility,grain:variation,joints:fissure.add(seep.mul(.4))}
   if(diagnostic[debug]) mat.outputNode=vec4(vec3(diagnostic[debug]),1)

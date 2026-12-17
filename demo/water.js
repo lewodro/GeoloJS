@@ -63,6 +63,7 @@ export function streamSurface(geometry,camera) {
 // materials or physics. Grain smaller than a reflection texel stays in soil.
 export function reflectedBank(cell,game=false) {
   const {indices:i,positions:p,normals:n,colors:rgb,visibility:ao,exposure}=cell
+  const elbe=cell.material==='gohrisch'
   const xyz=[],color=[],tri=[],m=new Map(),vertex=new Int32Array(p.length/3).fill(-1)
   for(const part of cell.ranges) {
     if(part.id.startsWith('path/')||part.id.startsWith('shore/')||part.id.startsWith('flakes/'))continue
@@ -83,9 +84,13 @@ export function reflectedBank(cell,game=false) {
           id=xyz.length/3
           m.set(key,id)
           xyz.push(p[t],p[t+1],p[t+2])
-          const light=(.46+.87*Math.max(0,.598*n[t]+.632*n[t+1]+.489*n[t+2]))*(.33+.67*(ao?.[v]??1))
+          const sun=(elbe?-.585:.598)*n[t]+.632*n[t+1]+.489*n[t+2]
+          const light=(.46+.87*Math.max(0,sun))*(.33+.67*(ao?.[v]??1))
+          // Project the same subdued crust into the water. Bright green
+          // on every upward facet reads as foliage in the low banks.
           const moss=exposure?.[v]>122&&n[t+1]>.51
-          color.push(rgb[t]*light*(moss?.36:.85),rgb[t+1]*light*(moss?.84:.88),rgb[t+2]*light*(moss?.29:.84))
+          if(elbe)color.push(rgb[t]*light*(moss?.63:.741),rgb[t+1]*light*.736,rgb[t+2]*light*(moss?.549:.781))
+          else color.push(rgb[t]*light*(moss?.36:.85),rgb[t+1]*light*(moss?.84:.88),rgb[t+2]*light*(moss?.29:.84))
         }
         vertex[v]=id
         return id

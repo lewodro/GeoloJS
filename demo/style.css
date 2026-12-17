@@ -30,15 +30,17 @@ small,#stats{font:600 11px/1.4 monospace;letter-spacing:.13em}
 #camera button{background:var(--paper);font:23px/1 Arial;width:42px;padding:9px 0}
 footer{bottom:0;padding-block:32px 22px;background:linear-gradient(transparent,#07100cb0);gap:16px}
 #palette button{display:flex;align-items:center;gap:9px}
+#palette button[hidden]{display:none}
 i{border-radius:100%;width:18px;height:18px;border:1px solid #fff6;background-size:65px;background-image:url('/assets/rock-materials/sandstone-albedo.webp')}
 [data-rock=limestone] i{background-image:url('/assets/rock-materials/limestone-albedo.webp')}
+[data-rock=gohrisch] i{background-image:url('/assets/rock-materials/rock_face_diff_1k.jpg');filter:grayscale(.86) brightness(.74);background-position:24% 83%}
 [data-rock=granite] i{background-image:url('/assets/rock-materials/granite-albedo.webp')}
 .controls{margin-left:auto}
 .controls>*{border:1px solid transparent}
 #stats{letter-spacing:.02em;max-width:230px;text-align:right;font-size:12px;white-space:pre-line;text-shadow:0 1px 5px #000}
 body.clean header,body.clean footer,body.clean main{display:none}
 @media(max-width:1080px){header,footer{padding-inline:14px}button,select{font-size:13px;padding:10px}#stats{font-size:10px}#palette button{gap:4px}}
-@media(max-width:884px){
+@media(max-width:984px){
  header,footer{height:auto;flex-wrap:wrap;padding:9px 12px;gap:8px}
  header a{font-size:12px}nav{width:100%;order:3;justify-content:space-between;gap:0}
  .brand{font-size:19px}.brand svg{width:27px;height:24px}
@@ -48,7 +50,8 @@ body.clean header,body.clean footer,body.clean main{display:none}
  .controls{margin:0}button,select{font-size:12px;padding:9px 6px}
  #stats{max-width:144px;font-size:9px}
 }
-@media(max-width:430px){#stats{max-width:141px;font-size:8px}.controls{gap:3px}#palette{gap:1px}#palette i{width:14px;height:14px}}
+@media(max-width:430px){#stats{max-width:141px;font-size:8px}.controls{gap:3px}#palette{gap:1px}#palette button{padding-inline:3px;gap:4px}#palette i{width:13px;height:13px}}
+@media(max-width:374px){#palette i{display:none}}
 @media(max-width:375px){#stats{font-size:8px;max-width:98px}.controls>*{padding-inline:4px}#palette button{padding-inline:3px}}
 @media(max-width:355px){#stats{display:none}.controls{width:100%;justify-content:space-between}}
 @media(max-width:500px){footer{justify-content:center}.controls{justify-content:space-between;width:100%}#stats{display:block;width:100%;max-width:none;white-space:normal;text-align:center;font-size:10px}}

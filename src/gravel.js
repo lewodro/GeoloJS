@@ -39,7 +39,7 @@ export function gravelData(fines,{seed=42,rock=fines[0]?.material??'sandstone',r
     const x=random()*n,z=random()*n,theta=random()*Math.PI*2
     const c=Math.cos(theta)*size,s=Math.sin(theta)*size
     const tilt=(random()-.5)*.49,sink=.046+random()*.14
-    const value=.51+.66*random(),bleach=rock==='sandstone'?random()**3:.06*random()
+    const value=.51+.66*random(),bleach=rock==='sandstone'||rock==='gohrisch'?random()**3:.06*random()
     for(let k=0;k<p.length;k+=3){
       scaled[k]=x+c*p[k]-s*p[k+2]
       scaled[k+1]=(p[k+1]+tilt*p[k]-sink)*size

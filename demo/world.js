@@ -26,7 +26,8 @@ function grid(game) {
 export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) {
   const world={rock,lod,seed}
   const game=profile==='game'
-  if(rock!=='sandstone')form='wall'
+  if(rock==='gohrisch')form=form==='alcove'?'alcove':'wall'
+  else if(rock!=='sandstone'||form==='alcove')form='wall'
   if(view==='field') return {...world,...fieldPlan(survey,slope,seed-42)}
   if(view==='cut') {
     const cliff={cut:true,form,profile}
@@ -46,7 +47,7 @@ export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) 
     return {...world,pieces}
   }
   const terrain=grid(game)
-  const pieces=[
+  const pieces=rock==='gohrisch'?[]:[
     {id:'fall',kind:'slab',x:-1.66,z:1.9,source:[-1.6,1.26,1.19],size:[1.96,.43,1.07],tilt:.076,embed:.13,yaw:-.07,weathering:0,age:0},
     {id:'fall-2',kind:'slab',x:-.34,z:1.99,source:[-.37,2.1,1.37],size:[1.56,.31,.84],yaw:.26,weathering:.03,age:.09,restOn:['fall']},
     {id:'split',kind:'slab',x:-2.67,z:2.41,source:[-2.67,1.44,.95],size:[.72,.16,.51],tilt:.23,embed:.084,yaw:-.63,segments:8,age:.09},
@@ -59,6 +60,21 @@ export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) 
     ...talusFan({id:'flakes',origin:[-1.96,2.29],length:.74,width:2.5,diameter:[.055,.25],count:39,
       kind:'chip',settings:{weathering:.03,age:.07,detailCap:'far'}},world)
   ]
+  if(rock==='gohrisch') {
+    // Keep an open sandy apron below the overhang. The scree collects at
+    // the two side joints. A narrower tor has shorter transport paths.
+    const chamber=form==='alcove',edge=chamber?1.67:2.79
+    for(const side of [-1,1]) {
+      const z=chamber?1.18:1.26,x=side*edge
+      if(side>0)pieces.push({id:'heel',kind:'boulder',x:x+.477,z:z-.42,
+        size:[.759,.471,.684],source:[x,.61,.94],
+        tilt:.39,embed:.172,yaw:.673,age:.96,weathering:.78,segments:8})
+      pieces.push(...talusFan({id:'spalls-'+side,origin:[x,z],length:1.09,width:1.69,diameter:[.036,.273],
+        count:side>0?25:13,settings:{age:.59,weathering:.38}},{...world,terrain}))
+    }
+    pieces.push(...talusFan({id:'scour',origin:[chamber?.64:-.76,1.42],length:1.4,width:2.81,
+      count:21,diameter:[.035,.13],kind:'chip',settings:{age:.61,weathering:.19}},{...world,terrain}))
+  }
   const path=fn=>Array.from({length:25},(_,i)=>[(i-12)*.6,fn((i-12)*.6)])
   const sections=[
     {id:'shore',kind:'chip',line:path(x=>river(x)-1.12),count:220,width:.65,diameter:[.033,.147],settings:{weathering:.15,age:.13}},
@@ -88,7 +104,7 @@ export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) 
     }
     if(p.kind==='talus') {
       p.source=[p.x,1.62+p.size[0]*2,1.18]
-      p.age=.12
+      p.age=rock==='gohrisch'?.47+stream(seed,p.id,'surface')()*.51:.12
       p.tilt+=.52*(stream(seed,p.id,'roll')()-.5)
       p.embed+=p.size[1]*.153
     }
@@ -96,7 +112,7 @@ export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) 
     if(p.size[0]<.16)p.detailCap='far'
     else if(p.size[0]<.38)p.detailCap='mid'
   }
-  const budget=form==='wall'?[76000,44000,0]:form==='shelf'?[55500,29500,0]:[47000,26100,0]
+  const budget=rock==='gohrisch'?[54000,28000,10000]:form==='wall'?[76000,44000,0]:form==='shelf'?[55500,29500,0]:[47000,26100,0]
   const cliff=game?{form,profile}:{form,targetTriangles:budget[lod==='near'?0:lod==='mid'?1:2]}
   if(rock==='sandstone'&&form!=='wall') {
     // Let the base of the outlier remain visible. A narrow tor produces
@@ -239,7 +255,8 @@ export function setting(plan,view,result,weather,aggregate,camera,environment='g
       tint.clone().multiplyScalar(.48).toArray(c,c.length)
       tint.toArray(c,c.length)
     }
-    const cover=plan.cliff?.form==='shelf'?3:plan.cliff?.form==='pillar'?1.06:5.4
+    const cover=plan.rock==='gohrisch'?(plan.cliff?.form==='alcove'?1.81:3.1):
+      plan.cliff?.form==='shelf'?3:plan.cliff?.form==='pillar'?1.06:5.4
     for(let n=0;n<(field?4900:7100);n++){
       const x=(r()-.5)*(field?45:22),z=field?-8.8+6.6*r():-8+20*r()
       if(field?(x>1&&x<7):Math.abs(z-river(x))<1.18||Math.abs(z-trail(x))<.67||(Math.abs(x)<cover&&z<1.39&&z>-1.9)) continue

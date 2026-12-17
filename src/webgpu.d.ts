@@ -2,6 +2,7 @@ import type {MeshStandardNodeMaterial,Texture} from 'three/webgpu'
 import type {Rock} from './index.js'
 export function weatherTexture(size?:number,seed?:number):Texture
 export function laminaTexture(size?:number,seed?:number):Texture
+export function sandstonePoreTexture(size?:number,seed?:number):Texture
 export interface StoneMaterialOptions {
   map?:Texture
   normalMap?:Texture
@@ -11,7 +12,7 @@ export interface StoneMaterialOptions {
   strength?:number
   weather?:Texture
   laminae?:Texture
-  formation?:'wall'|'shelf'|'pillar'
+  formation?:'wall'|'shelf'|'pillar'|'alcove'
   faceScan?:boolean
   erosion?:(({heightMap:Texture;normalMap:Texture}|{normalHeight:Texture})&
     {tile?:number;strength?:number;stochastic?:boolean})|null

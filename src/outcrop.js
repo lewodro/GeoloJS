@@ -1,5 +1,6 @@
 import { stream } from './geology.js';
 import {makeBanks} from './banks.js'
+import {gohrischField} from './gohrisch.js'
 import {reduceWall} from './reduction.js'
 import {decimate} from './decimate.js'
 import {breakField,fracturePartition} from './detach.js'
@@ -40,6 +41,7 @@ const LODS = {
 // nearly planar faces on the individual corestones and join their roots
 // in the less exposed interior. Each stack has its own joint heights.
 function createOutcropField(rock,seed,cut,noise,formation) {
+  if(rock==='gohrisch')return gohrischField(seed,noise,cut,formation)
   if(rock!=='granite')return makeBanks(rock,seed,noise,cut,formation)
   const form=stream(seed,'granite','corestones'),fracture=stream(seed,'granite','joints')
   const stacks=[
@@ -96,9 +98,11 @@ function createOutcropField(rock,seed,cut,noise,formation) {
   }
 }
 
-function makeGrid(cell, cut, form) {
-  const min = form==='shelf'?[-3.9,-.85,-1.23]:form==='pillar'?[-2.15,-.85,-1.51]:[-7.3,-1.02,-2.94]
-  const max = form==='shelf'?[3.9,2.78,1.91]:form==='pillar'?[2.15,5.08,2.24]:[7.3,5.08,2.54]
+function makeGrid(cell, cut, form, rock) {
+  const min = form==='alcove'?[-2.76,-.85,-2.24]:rock==='gohrisch'?[-3.89,-.85,-1.93]:
+    form==='shelf'?[-3.9,-.85,-1.23]:form==='pillar'?[-2.15,-.85,-1.51]:[-7.3,-1.02,-2.94]
+  const max = form==='alcove'?[2.76,5.02,2.43]:rock==='gohrisch'?[3.89,3.04,2.31]:
+    form==='shelf'?[3.9,2.78,1.91]:form==='pillar'?[2.15,5.08,2.24]:[7.3,5.08,2.54]
   const nx = Math.ceil((max[0] - min[0]) / cell) + 3;
   const ny = Math.ceil((max[1] - min[1]) / cell) + 3;
   const nz = cut ? Math.ceil(max[2] / cell) + 3 : Math.ceil((max[2] - min[2]) / cell) + 3;
@@ -170,7 +174,9 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
   // A section can intersect several fingers of the same slab. Keep all
   // exposed islands on the section so the refitted cut has no missing area.
   const loose=partition?(cut?partition.loose:bedrock(partition.loose,raw.positions.length/3)):null
-  const smoothed = taubinSmooth(raw.positions, loose?raw.indices.concat(loose):raw.indices, smoothIterations);
+  const surfaces=loose?raw.indices.concat(loose):raw.indices
+  const smoothed = field.rounded&&!cut?taubinSmooth(raw.positions,surfaces,2,.48,-.205):
+    taubinSmooth(raw.positions,surfaces,smoothIterations);
   const cleanedIndices = collapseSlivers(smoothed, raw.indices);
   const initial = { positions: smoothed, indices: cleanedIndices };
   let chosen = initial;
@@ -200,7 +206,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
     compactIndices[i] = used[old];
   }
   const positions = Float32Array.from(compact);
-  registerCrest(positions,peak,cut)
+  registerCrest(positions,peak,cut,field.rounded)
   let detached
   if(loose) {
     const remap=new Map(),vertices=[],seam=[],wallSeam=[]
@@ -264,12 +270,18 @@ function summit(field,cut) {
   return peak
 }
 
-function registerCrest(p,[x,y,z],cut) {
+function registerCrest(p,[x,y,z],cut,rounded=false) {
   let k=0,best=Infinity,top=-Infinity
   for(let i=0;i<p.length;i+=3) {
-    top=Math.max(top,p[i+1])
     const d=(p[i]-x)**2+(p[i+1]-y)**2+(p[i+2]-z)**2
-    if(d<best&&(!cut||p[i+2]>.025)){k=i;best=d}
+    // At a section an actual high point can sit between the cut and
+    // the first survey column. Anchor that extremum to the plan, so
+    // moving the summit never folds a strip of vertices into one plane.
+    const higher=rounded&&cut
+      ? p[i+1]>top||(p[i+1]===top&&d<best)
+      : d<best&&(!cut||p[i+2]>.025)
+    if(higher){k=i;best=d}
+    top=Math.max(top,p[i+1])
   }
   const X=p[k],Y=p[k+1],Z=p[k+2]
   const radius=Math.max(.56,Math.sqrt(best)*3.5)
@@ -279,9 +291,12 @@ function registerCrest(p,[x,y,z],cut) {
   for(let i=0;i<p.length;i+=3){
     const t=Math.hypot(p[i]-X,p[i+1]-Y,p[i+2]-Z)
     const w=1-smoothstep(0,radius,t)
-    const cap=smoothstep(top-Math.max(.8,correction*4),top,p[i+1])
+    const cap=smoothstep(top-Math.max(.8,correction*4,rounded?Math.abs(y-top)*3:0),top,p[i+1])
     p[i]+=(x-X)*w
-    if(!cut||p[i+2]>.0001)p[i+2]+=(z-Z)*w*(cut?smoothstep(0,Z,p[i+2]):1)
+    if(!cut||p[i+2]>.0001) {
+      const falloff=rounded?clamp(p[i+2]/Math.max(Z,1e-8),0,1):smoothstep(0,Z,p[i+2])
+      p[i+2]+=(z-Z)*w*(cut?falloff:1)
+    }
     p[i+1]+=(y-top)*cap+(top-Y)*w
     if(p[i+1]>y&&i!==k)p[i+1]=y-.0001*(1-w)
   }
@@ -340,15 +355,17 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
   if(targetTriangles!==undefined&&(!Number.isSafeInteger(targetTriangles)||targetTriangles<0))throw RangeError('Invalid triangle target')
   if(reduction!=='quadric'&&reduction!=='midpoint')throw RangeError('Unknown reduction method')
   if(profile!=='full'&&profile!=='game')throw RangeError('Unknown outcrop profile')
-  if (!['sandstone','granite','limestone'].includes(rock)) throw new RangeError(`Unsupported outcrop rock: ${rock}`);
+  if (!['sandstone','gohrisch','granite','limestone'].includes(rock)) throw new RangeError(`Unsupported outcrop rock: ${rock}`);
   if (!Object.hasOwn(LODS, lod)) throw new RangeError(`Unsupported outcrop LOD: ${lod}`);
-  if(form!=='wall'&&(rock!=='sandstone'||!['shelf','pillar'].includes(form)))throw RangeError('Unsupported outcrop form for '+rock)
+  const elbe=rock==='gohrisch'
+  if(form!=='wall'&&!(elbe&&form==='alcove')&&!(rock==='sandstone'&&['shelf','pillar'].includes(form)))
+    throw RangeError('Unsupported outcrop form for '+rock)
   const normalizedSeed = Number.isFinite(Number(seed)) ? Math.trunc(Number(seed)) : 42;
   const tier = LODS[lod];
   const game=profile==='game'
   // Reuse a single physical sampling lattice across game tiers. Only the
   // reduction budget changes when the camera moves.
-  const cell=(game?.158:tier.cell)*(form==='shelf'?.64:form==='pillar'?.75:1)
+  const cell=elbe?(game?.078:tier.cell*.595):(game?.158:tier.cell)*(form==='shelf'?.64:form==='pillar'?.75:1)
   const noise = createRockNoise(normalizedSeed * 977 + 13);
   const field = createOutcropField(rock, normalizedSeed, cut === true, noise,form);
   const isCut = cut === true;
@@ -358,7 +375,7 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
   // Quantization can collapse an otherwise valid sliver. Audit the final
   // Float32 buffers and resample the same field on a shifted lattice if needed.
   for(const shift of [0,.071,-.19,.33]) {
-    const grid=makeGrid(cell,isCut,form)
+    const grid=makeGrid(cell,isCut,form,rock)
     grid.originX+=shift*cell
     grid.originY-=shift*cell*.59
     mesh=extract(field,grid,isCut?0:tier.smoothIterations,peak,isCut,release)
@@ -375,7 +392,8 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
   const level=lod==='near'?0:lod==='mid'?1:2
   // A cut with a removable slab has two rims. Reserve room for both at
   // distance so their fixed vertices cannot crowd out the cliff outline.
-  const limits=form==='wall'?[12288,4608,isCut&&detach?2304:1536]:[6912,2688,896]
+  const limits=form==='alcove'?[10240,4096,1408]:elbe?[8192,3328,1152]:
+    form==='wall'?[12288,4608,isCut&&detach?2304:1536]:[6912,2688,896]
   targetTriangles??=game?limits[level]:isCut?0:tier.targetTriangles
   // Apply the budget after the common crest
   // and section are fixed. A failed candidate leaves the audited mesh intact.

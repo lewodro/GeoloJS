@@ -1,4 +1,4 @@
-export type Rock = 'sandstone' | 'limestone' | 'granite'
+export type Rock = 'sandstone' | 'gohrisch' | 'limestone' | 'granite'
 export type Kind = 'field' | 'chip' | 'talus' | 'menhir' | 'capstone' | 'boulder' | 'slab' | 'pebble'
 export type Tier = 'near' | 'mid' | 'far'
 export type XZ = [number, number]
@@ -32,7 +32,7 @@ export interface Stone extends Geology {
 }
 export interface Station {id?:string; toe:XYZ; crest:XYZ}
 export interface Lining {id:string; stations:Station[]; depth?:number; seed?:number; rock?:Rock; mask?:boolean}
-export type Formation='wall'|'shelf'|'pillar'
+export type Formation='wall'|'shelf'|'pillar'|'alcove'
 export interface Detachment extends Pick<Stone,'x'|'z'|'yaw'|'tilt'|'roll'|'embed'|'age'|'mask'|'apron'> {
   id?:string; source:XYZ; size:XYZ
 }
@@ -80,7 +80,9 @@ export interface Result {
 export const lithologies: Record<Rock,{color:XYZ;roughness:number;tile:number}>
 export function bed(x:number,y:number,z:number):number
 export function sediment(x:number,y:number,z:number):number
+export function elbeBed(x:number,y:number,z:number):number
 export function laminaData(size?:number,seed?:number):Uint8Array
+export function sandstonePores(size?:number,seed?:number):Uint8Array
 export function grain(rock:Rock,x:number,y:number,z:number):number
 export function stream(seed:number,id:string,channel:string):()=>number
 export function outcrop(options?:Cliff):Outcrop

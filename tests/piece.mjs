@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { piece } from '../src/piece.js';
+import { gravelData } from '../src/gravel.js';
 
 const kinds = ['field', 'boulder', 'slab', 'talus', 'pebble', 'chip', 'menhir', 'capstone'];
-const rocks = ['limestone', 'sandstone', 'granite'];
+const rocks = ['limestone', 'sandstone', 'gohrisch', 'granite'];
 
 function audit(mesh) {
   const { positions, indices } = mesh;
@@ -155,7 +156,7 @@ assert.deepEqual(first.indices, second.indices);
 const otherId = piece({ id: 'different', seed: 11, kind: 'talus', toolMarks: true });
 assert.notDeepEqual(first.positions, otherId.positions, 'id changes the deterministic geological stream');
 audit(first);
-console.log('PASS deterministic id/seed geometry, tool marks, topology and positive volume across 24 rock/kind variants');
+console.log('PASS deterministic id/seed geometry, tool marks, topology and positive volume across 32 rock/kind variants');
 
 for (const rock of rocks) for (const kind of kinds) {
   const options = { rock, kind, id: 'hero', seed: 42, size: [1.73, .8, 1.02], segments: 16 }
@@ -183,4 +184,23 @@ assert.throws(()=>piece({segments:12}),RangeError)
 assert.throws(()=>piece({segments:72}),RangeError)
 assert.notDeepEqual(piece({segments:24,kind:'menhir'}).positions,piece({segments:24,kind:'menhir',toolMarks:true}).positions)
 console.log('PASS joint-plane fragments retain shared vertices, bounds, tooling and closed topology across all levels')
+
+const freshSandstone=piece({id:'fresh-fracture',seed:71,rock:'sandstone',kind:'boulder',size:[1.73,.8,1.02],weathering:0});
+const freshGohrisch=piece({id:'fresh-fracture',seed:71,rock:'gohrisch',kind:'boulder',size:[1.73,.8,1.02],weathering:0});
+assert.deepEqual(freshGohrisch,freshSandstone,'fresh Gohrisch fractures retain sandstone joint geometry');
+const wornGohrisch=piece({id:'worn-ledges',seed:71,rock:'gohrisch',kind:'boulder',size:[1.73,.8,1.02],weathering:.9});
+const wornSandstone=piece({id:'worn-ledges',seed:71,rock:'sandstone',kind:'boulder',size:[1.73,.8,1.02],weathering:.9});
+const wornFragment=piece({id:'worn-ledges',seed:71,rock:'gohrisch',kind:'boulder',size:[1.73,.8,1.02],weathering:.9,segments:24});
+const freshFragment=piece({id:'fresh-fracture',seed:71,rock:'gohrisch',kind:'boulder',size:[1.73,.8,1.02],weathering:0,segments:24});
+const freshSandstoneFragment=piece({id:'fresh-fracture',seed:71,rock:'sandstone',kind:'boulder',size:[1.73,.8,1.02],weathering:0,segments:24});
+assert.notDeepEqual(wornGohrisch.positions,wornSandstone.positions,'weathered large blocks gain Gohrisch-specific stratified relief');
+assert.deepEqual(freshFragment,freshSandstoneFragment,'fresh Gohrisch fracture surfaces stay crisp');
+audit(wornGohrisch);
+audit(wornFragment);
+const gohrischGravel=gravelData([{material:'gohrisch',diameter:.045}],{seed:9,resolution:24,tile:1});
+assert.ok(gohrischGravel.albedo instanceof Uint8Array);
+assert.ok(gohrischGravel.normals instanceof Uint8Array);
+assert.equal(gohrischGravel.rock,'gohrisch');
+assert.deepEqual(gohrischGravel,gravelData([{material:'gohrisch',diameter:.045}],{seed:9,resolution:24,tile:1}));
+console.log('PASS Gohrisch fresh joints, weathered ledges, closed fragments and aggregate gravel');
 

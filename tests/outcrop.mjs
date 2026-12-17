@@ -124,3 +124,47 @@ assert.equal(budget.bounds.max[1],budget.peak[1])
 assert.ok(budget.positions.some((x,i,p)=>i%3===0&&x===budget.peak[0]&&p[i+1]===budget.peak[1]&&p[i+2]===budget.peak[2]))
 assert.equal(budget.audit.boundaryEdges+budget.audit.degenerateTriangles+budget.audit.windingConflicts,0)
 console.log('PASS explicit cliff budget preserves the highest point')
+
+// Intersect a ray from the viewer along -Z. A dark patch cannot pass
+// the alcove test unless there is also a substantial recess in the mesh.
+function faceDepth({positions:p,indices:i},x,y) {
+  let front=-Infinity
+  for(let k=0;k<i.length;k+=3) {
+    const a=3*i[k],b=3*i[k+1],c=3*i[k+2]
+    const u=p[b]-p[a],v=p[b+1]-p[a+1],r=p[c]-p[a],s=p[c+1]-p[a+1]
+    const det=u*s-v*r
+    if(Math.abs(det)<1e-12)continue
+    const dx=x-p[a],dy=y-p[a+1],B=(s*dx-r*dy)/det,C=(u*dy-v*dx)/det
+    if(B>=0&&C>=0&&B+C<=1)front=Math.max(front,(1-B-C)*p[a+2]+B*p[b+2]+C*p[c+2])
+  }
+  assert.ok(Number.isFinite(front))
+  return front
+}
+for(const form of ['wall','alcove']) {
+  const plan={rock:'gohrisch',seed:42,profile:'game',form}
+  const target=form==='wall'?[8192,3328,1152]:[10240,4096,1408]
+  let near
+  for(const [j,lod] of ['near','mid','far'].entries()) {
+    const mesh=outcrop({...plan,lod})
+    near??=mesh
+    assert.ok(mesh.reductionAccepted&&mesh.triangles<=target[j])
+    assert.deepEqual(mesh.peak,near.peak)
+    assert.deepEqual(mesh.bounds,near.bounds)
+    assert.ok(Math.abs(mesh.audit.signedVolume/near.audit.signedVolume-1)<.035)
+    assert.equal(mesh.audit.boundaryEdges+mesh.audit.windingConflicts+mesh.audit.degenerateTriangles,0)
+    assert.ok(mesh.audit.signedVolume>10)
+    if(form==='alcove') {
+      assert.ok(mesh.bounds.max[1]>3.6)
+      assert.ok(faceDepth(mesh,.26,2.77)-faceDepth(mesh,.26,1.28)>.62)
+    }else{
+      assert.ok(mesh.bounds.max[0]-mesh.bounds.min[0]>6&&mesh.bounds.max[1]<2.7)
+      assert.ok(faceDepth(mesh,-.28,1.62)-faceDepth(mesh,-.28,.84)>.48)
+    }
+  }
+  const cut=outcrop({...plan,lod:'mid',cut:true})
+  assert.ok(Math.abs(cut.bounds.min[2])<1e-6&&cut.audit.signedVolume>0)
+  assert.equal(cut.audit.boundaryEdges+cut.audit.windingConflicts+cut.audit.degenerateTriangles,0)
+  console.log('PASS Gohrisch '+form+' retains an undercut, bounds, summit and closed section')
+}
+assert.throws(()=>outcrop({rock:'sandstone',form:'alcove'}),RangeError)
+assert.throws(()=>outcrop({rock:'gohrisch',form:'pillar'}),RangeError)

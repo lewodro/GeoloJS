@@ -1,12 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Worker} from 'node:worker_threads'
-import {compile,scatter,talusFan,Corridor,heightAt,stream,inside,auditMesh,lining,bed,finish,settle,sampleMask,gravelData} from '../src/index.js'
+import {compile,scatter,talusFan,Corridor,heightAt,stream,inside,auditMesh,lining,bed,finish,settle,sampleMask,gravelData,sandstonePores,elbeBed} from '../src/index.js'
+import {sandstonePoreTexture} from '../src/webgpu.js'
 import {GeologyWorker} from '../src/client.js'
 import {mesh,gravelTexture,gravelCoverage,gravelMaps} from '../src/three.js'
 import {makePlan} from '../demo/world.js'
 
 const field=makePlan({view:'field',slope:'real',rock:'sandstone',seed:42,lod:'far'})
+test('Elbe sandstone uses a repeatable relief map and a gently dipping bed',()=>{
+  const data=sandstonePores(128,217)
+  const texture=sandstonePoreTexture(128)
+  assert.deepEqual(texture.image.data,data)
+  assert.notDeepEqual(data,sandstonePores(128,218))
+  assert.throws(()=>sandstonePores(32),RangeError)
+  assert.ok(data.some((value,k)=>k%4===2&&value<73))
+  assert.ok(data.some((value,k)=>k%4===3&&value>195))
+  assert.ok(elbeBed(3,1,1)<elbeBed(-3,1,1))
+  texture.dispose()
+})
 test('talus runout responds to downhill and transverse slopes in the local fan frame',()=>{
   const fan={id:'slide',origin:[0,0],width:6,length:6,count:24,diameter:[.05,.11]}
   const slide=(slope,cross=0,yaw=0)=>talusFan({...fan,yaw},{seed:53,terrain:{
@@ -38,6 +50,7 @@ test('real worker: matching arrays, stale revisions, interruption and recovery',
     {cliff:{detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:2.41}},lod:'far',joints:true,occlusion:{directions:4}},
     {cliff:{profile:'game',detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:2.41}},lod:'far',joints:true,occlusion:{directions:4}},
     {cliff:{profile:'game',cut:true,detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:-1.7}},lod:'far',joints:true},
+    {rock:'gohrisch',cliff:{profile:'game',form:'alcove'},lod:'far',joints:true,occlusion:{directions:4}},
     {pieces:[{id:'block',segments:16,kind:'slab',age:.7,source:[1,.8,.2],toolMarks:true}],occlusion:{groundY:0}}]){
     const input={...plan,revision:4}
     const result=await client.build(input),sync=compile(input)

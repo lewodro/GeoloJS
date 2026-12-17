@@ -15,7 +15,7 @@ const BASE_FACES = [
   [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]
 ];
 const KINDS = new Set(['field', 'boulder', 'slab', 'talus', 'pebble', 'chip', 'menhir', 'capstone']);
-const ROCKS = new Set(['limestone', 'sandstone', 'granite']);
+const ROCKS = new Set(['limestone', 'sandstone', 'gohrisch', 'granite']);
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -235,7 +235,7 @@ export function piece({
   const weather = clamp(Number.isFinite(weathering) ? weathering : 0.3, 0, 1);
   const carried = clamp(Number.isFinite(transport) ? transport : 0, 0, 1);
   if(segments!==undefined)return fragment({
-    seed,id:id??'stone',kind,rock,toolMarks,weathering:weather,age:ageValue,transport:carried
+    seed,id:id??'stone',kind,rock,toolMarks,weathering:weather,age:ageValue,transport:carried,size
   },segments,tier,size)
   const formRandom = stream(seed, id ?? 'stone', 'piece-form');
   const fractureRandom = stream(seed, id ?? 'stone', 'piece-fractures');
@@ -282,7 +282,7 @@ export function piece({
   if (!angular&&rock === 'limestone') {
     addBevelledCut(sideNormal(), 0.61, 0.07);
     addCut(sideNormal(), 0.78);
-  } else if (!angular&&rock === 'sandstone') {
+  } else if (!angular&&(rock === 'sandstone' || rock === 'gohrisch')) {
     addBevelledCut(sideNormal(), 0.66, 0.075);
     addCut(sideNormal(), 0.82);
   } else if(!angular) {
@@ -323,10 +323,19 @@ export function piece({
       + 0.055 * Math.sin(3.4 * dot(d, axes[1]) + phase)
       + 0.032 * Math.sin(6.2 * dot(d, axes[2]) - phase * 0.7);
 
-    if (rock === 'sandstone') {
+    if (rock === 'sandstone' || rock === 'gohrisch') {
       const bedding = d[1] + 0.18 * d[0] - 0.12 * d[2];
       radius += 0.035 * (1 - 0.45 * weather) * Math.sin(11 * bedding + phase);
       radius += 0.018 * Math.sin(23 * bedding + phase * 0.6);
+      if (rock === 'gohrisch' && ['field', 'boulder', 'slab', 'capstone'].includes(kind)) {
+        const blockScale = clamp((Math.max(...size) - 0.48) / 0.7, 0, 1);
+        const worn = weather * blockScale * (1 - 0.35 * carried);
+        const sideExposure = Math.pow(1 - Math.abs(d[1]), 0.65);
+        const layer = 8.6 * bedding + phase * 0.72;
+        const shelf = Math.sin(layer) - 0.28 * Math.sin(2 * layer + 0.35);
+        const undercut = Math.max(0, 1 - Math.abs(Math.sin(layer)) * 3.4);
+        radius += sideExposure * worn * (0.012 * shelf - 0.016 * undercut);
+      }
     } else if (rock === 'limestone') {
       radius += 0.026 * (1 - weather) * Math.sin(8 * dot(d, axes[1]) + phase);
     } else {
@@ -393,7 +402,7 @@ export function piece({
     }
     if(!flatStone||Math.abs(outputPositions[a][1]-outputPositions[b][1])>1e-6){
       const x=point[0]*2/size[0],y=point[1]*2/size[1],z=point[2]*2/size[2]
-      const parting=rock==='sandstone'?Math.sin(11*(y-.15*x+.09*z)+phase):
+      const parting=rock==='sandstone'||rock==='gohrisch'?Math.sin(11*(y-.15*x+.09*z)+phase):
         Math.sin(dot([x,y,z],axes[1])*(rock==='limestone'?8:4)+phase)
       const flake=Math.max(0,Math.sin(5.3*x+4*z+phase)*.72+.57*parting)
       const contact=kind==='field'?clamp((y-.04)*3,0,1):1

@@ -94,7 +94,7 @@ export function substrate(plan,view,result,weather,aggregate,stage=false) {
         .mul(smoothstep(.011,.079,w).oneMinus())
       const tick=stroke.x.max(stroke.y).mul(.052).add(stroke.x.mul(stroke.y).mul(.11))
       const tone=value.sub(.5).mul(.11).add(.95)
-      color=vec3(.195,.229,.253).mul(tone).mul(tick.add(1))
+      color=(plan.rock==='gohrisch'?vec3(.103,.118,.128):vec3(.195,.229,.253)).mul(tone).mul(tick.add(1))
     }
     const relief=vec3(grain.g.sub(.5),0,grit.r.sub(.5)).mul(stage?.053:.46)
     mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(relief).normalize())
@@ -118,7 +118,16 @@ export function substrate(plan,view,result,weather,aggregate,stage=false) {
       color=mix(color,grit,path.mul(stage?.84:1))
       const shore=smoothstep(-.21,.042,p.y.add(broad.r.sub(.5).mul(.125))).oneMinus()
       color=mix(color,grit.mul(.53),shore.mul(stage?.67:.85))
-      const bed=path.max(shore).add(grain.r.sub(.5).mul(.35)).clamp(0,1)
+      // Sand and the smallest fragments collect along the base of the
+      // overhang, fading out before they reach the surrounding study grid.
+      let apron=float(0)
+      if(plan.rock==='gohrisch') {
+        const edge=p.x.abs().sub(plan.cliff.form==='alcove'?1.66:3.12)
+          .max(p.z.sub(1.62)).max(p.z.negate().sub(1.27))
+        apron=smoothstep(-.043,.58,edge.add(broad.r.sub(.5).mul(.74)).add(grain.r.sub(.5).mul(.531))).oneMinus()
+        color=mix(color,grit.mul(vec3(.92,.878,.811)),apron.mul(.781))
+      }
+      const bed=path.max(shore).max(apron).add(grain.r.sub(.5).mul(.35)).clamp(0,1)
       const detail=vec3(slopes.x,0,slopes.y).mul(bed).mul(.94)
       mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(relief).add(detail).normalize())
       if(result.fines.length) {

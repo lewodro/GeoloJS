@@ -20,11 +20,14 @@ The nine WebP maps come from the [upstream material directory](https://github.co
 
 Each prefix has an sRGB albedo, a linear OpenGL tangent-space normal and linear roughness. The example alone loads these assets.
 
-### Optional surface scan
+### Optional surface scans
 
 | Asset | Measured area | Source | Rights |
 | --- | --- | --- | --- |
 | Rock Pitted Mossy | 1.00 × 1.00 m at 1,024 × 1,024 px | [Poly Haven](https://polyhaven.com/a/rock_pitted_mossy) · photography by Dimitrios Savva · processing by Rico Cilliers | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) under the [Poly Haven asset license](https://polyhaven.com/license) |
+| Rock Face | 2.38 × 2.38 m at 1,024 × 1,024 px | [Poly Haven](https://polyhaven.com/a/rock_face) · photography by Greg Zaal · processing by Dario Barresi | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) under the [Poly Haven asset license](https://polyhaven.com/license) |
+
+The sandstone example projects the original Rock Face diffuse, OpenGL normal and roughness maps at the [measured tile size](https://api.polyhaven.com/info/rock_face). File links and individual rights are in [the asset inventory](public/assets/rock-materials/SOURCE.md). The optional Rock Pitted Mossy scan supplies a separate metre-scale relief layer.
 
 The example uses the unmodified [height](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_pitted_mossy/rock_pitted_mossy_disp_1k.jpg) and [OpenGL normal](https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_pitted_mossy/rock_pitted_mossy_nor_gl_1k.jpg) JPEGs as linear data for small weathering features. The image is one metre across. All three materials share the relief maps with different strengths. No scan is required to generate, settle, simplify or color the geometry. The example loads its assets locally and the npm archive contains no maps or models.
 

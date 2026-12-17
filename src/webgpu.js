@@ -2,9 +2,18 @@ import {MeshStandardNodeMaterial,DataTexture,RepeatWrapping,LinearMipmapLinearFi
 import {vec2,vec3,vec4,texture,positionWorld,normalWorldGeometry,cameraPosition,cameraViewMatrix,attribute,mix,smoothstep,float,dFdx,dFdy} from 'three/tsl'
 import {lithologies} from './geology.js'
 import {weatherData} from './weather.js'
+import {laminaData} from './laminae.js'
 
 export function weatherTexture(size=512,seed=357) {
-  const field=new DataTexture(weatherData(size,seed),size,size)
+  return periodic(weatherData(size,seed),size)
+}
+
+export function laminaTexture(size=768,seed=421) {
+  return periodic(laminaData(size,seed),size)
+}
+
+function periodic(bytes,size) {
+  const field=new DataTexture(bytes,size,size)
   field.wrapS=field.wrapT=RepeatWrapping
   field.generateMipmaps=true
   field.minFilter=LinearMipmapLinearFilter
@@ -26,6 +35,7 @@ function rotate(v,from,to) {
 function rockDetail(uv,material) {
   const sample=(t,du,dv)=>{
     const fetch=map=>du?texture(map,t).grad(du,dv):texture(map,t)
+    if(material.normalHeight)return fetch(material.normalHeight).rgb
     return vec3(fetch(material.normalMap).xy,fetch(material.heightMap).r)
   }
   if(!material.stochastic)return sample(uv)
@@ -48,7 +58,7 @@ function rockDetail(uv,material) {
 
 // Same graph for WebGPU and Three's WebGL 2 fallback. Maps are caller-owned.
 export function stoneMaterial(rock,{
-  map,normalMap,roughnessMap,tile=lithologies[rock].tile,strength=.87,weather,erosion,
+  map,normalMap,roughnessMap,normalRoughness,tile=lithologies[rock].tile,strength=.87,weather,erosion,laminae,formation='wall',faceScan=false,
   waterline=null,moss=0,debug,occlusion=false,sourceCoordinates=false,joints=false
 }={}) {
   const mat=new MeshStandardNodeMaterial()
@@ -69,22 +79,28 @@ export function stoneMaterial(rock,{
   let color=attribute('color','vec3')
   if(map) {
     const albedo=blend(...sample(map)).rgb
-    const modulation=rock==='sandstone'?
+    // The optional face scan is a dark iron-rich stone. Normalize channels
+    // against its mean in linear space before reapplying local iron content.
+    const modulation=faceScan?albedo.mul(vec3(4.77,8.48,11.67)).add(vec3(.396,.476,.58)).clamp(.32,2.12):rock==='sandstone'?
       mix(vec3(albedo.r.mul(1.25).add(.43)),albedo.mul(1.82).add(.36),.37):
       rock==='granite'?albedo.mul(1.61).add(.37):albedo.mul(2.18).add(.17)
     color=color.mul(modulation)
   }
   const visibility=occlusion?attribute('visibility','float'):float(1)
   const age=occlusion?attribute('rockExposure','float'):float(1)
-  let rough=roughnessMap?blend(...sample(roughnessMap)).g.mul(.4).add(.53):float(.86)
+  // Only tangent X and Y enter the perturbation. With packed maps the
+  // third channel carries the scalar at the same UV and mip level.
+  const normalSamples=normalRoughness||normalMap?sample(normalRoughness??normalMap):null
+  const roughness=normalRoughness?blend(...normalSamples).b:roughnessMap?blend(...sample(roughnessMap)).g:null
+  let rough=roughness?roughness.mul(.4).add(.53):float(.86)
   let wet=float(0),matte=float(0),crust=float(0),variation=float(.5),bump=vec3(0)
   let exposed=float(0),poresNormal=vec3(0)
   let fissure=float(0),seep=float(0)
   if(joints&&rock!=='granite') {
     const trace=attribute('jointTrace','vec2')
     const etch=weather?texture(weather,vec2(p.x.add(p.z.mul(.37)),y).mul(1.34)).r:float(.5)
-    const offset=trace.x.add(etch.sub(.5).mul(.014))
-    const radius=trace.y.mul(.0048).add(.0007)
+    const offset=trace.x.add(etch.sub(.5).mul(.023))
+    const radius=trace.y.mul(.0059).add(.0007)
     const pixel=dFdx(trace.x).abs().add(dFdy(trace.x).abs()).max(.0003)
     // Integrate a subpixel hairline over the local pixel footprint.
     const edge=radius.add(pixel.mul(.53))
@@ -93,7 +109,7 @@ export function stoneMaterial(rock,{
     seep=smoothstep(.011,.102,offset.abs()).oneMinus().mul(trace.y).mul(age)
     const margin=smoothstep(.003,.012,offset.abs()).mul(smoothstep(.012,.036,offset.abs()).oneMinus()).mul(trace.y)
     color=color.mul(vec3(.33,.51,.64).mul(margin).add(1))
-    color=color.mul(fissure.mul(-.91).add(1)).mul(seep.mul(-.43).add(1))
+    color=color.mul(fissure.mul(-.94).add(1)).mul(seep.mul(-.49).add(1))
   }
   if(erosion) {
     const repeat=erosion.tile??1
@@ -126,29 +142,60 @@ export function stoneMaterial(rock,{
     const runoff=weatherAt(vec2(world.x.add(world.z.mul(.65)).mul(.46),world.y.mul(.048))).r
     const film=runoff.mul(.56).add(large.r.mul(.31)).add(medium.r.mul(.13))
     const streak=smoothstep(.51,.76,film.add(seep.mul(.14))).mul(n.y.abs().oneMinus()).mul(age)
-    color=color.mul(variation.mul(.72).add(.66)).mul(streak.mul(-.35).add(1))
+    color=color.mul(variation.mul(.58).add(.77)).mul(streak.mul(-.36).add(1))
     color=color.mul(pores.mul(.32).add(1)).mul(spalls.mul(-.175).add(1))
     if(rock==='sandstone') {
-      const lamina=weatherAt(vec2(p.x.add(p.z.mul(.83)).mul(.27),y.mul(.82).add(medium.r.mul(.071)))).a
-      const mica=smoothstep(.45,.72,lamina.add(small.g.sub(.5).mul(.29)))
       const strike=p.x.add(p.z.mul(.6))
-      // Inclined sets of fine laminae end against gently scoured beds.
-      // The sediment coordinate crosses the exposed fracture unchanged.
-      const beddingTilt=strike.mul(.77).add(y.mul(1.19)).sin().mul(.194)
-      const crossBed=y.add(beddingTilt).add(medium.r.sub(.5).mul(.034))
-      const silt=weatherAt(vec2(strike.mul(.16),crossBed.mul(.58))).a
-      const beddingEdge=smoothstep(.57,.742,silt.add(small.g.sub(.5).mul(.16)))
-      const patch=smoothstep(.27,.65,large.g.mul(.59).add(variation.mul(.41)))
-      const boundary=y.mul(1.77).add(strike.mul(.81).sin().mul(.066)).fract()
-      const sets=smoothstep(.04,.11,boundary).mul(smoothstep(.68,.95,boundary).oneMinus())
-      const lamella=beddingEdge.mul(patch).mul(sets)
-      color=color.mul(lamina.mul(.41).add(.795)).mul(silt.sub(.5).mul(sets).mul(.55).add(1))
-      const laminaSlope=silt.sub(.5).mul(.41).mul(sets).add(lamina.sub(.5).mul(.17))
-      bump=bump.add(vec3(-.085,1,.04).mul(laminaSlope).mul(stoneNormal.y.abs().oneMinus()))
-      color=mix(color,color.mul(vec3(1.11,1.3,1.38)),mica.mul(.63))
-      color=mix(color,color.mul(vec3(1.15,1.52,1.75)),lamella)
-      const wash=smoothstep(.4,.68,film.add(pores.mul(.112))).mul(age).mul(.54)
-      color=mix(color,color.mul(vec3(.47,.665,.89)),wash)
+      const ledge=formation==='shelf'
+      const tor=formation==='pillar'
+      const weathering=age.mul(.81).add(.075)
+      // The pale bar is thickest at the toe and thins down-dip. Its base
+      // cuts diagonally across the ferruginous cross-bed sets above it.
+      const u=p.x.add(p.z.mul(.46))
+      const level=y.sub(u.mul(.82).add(.65).sin().mul(ledge?.114:.048))
+        .add(large.r.sub(.5).mul(.039)).add(small.g.sub(.5).mul(.011))
+      const band=y.add(y.mul(1.91).add(u.mul(.71)).sin().mul(ledge?.126:.061))
+        .sub(p.x.mul(ledge?.057:.018)).add(medium.r.sub(.5).mul(.036))
+      const patch=smoothstep(.235,.71,large.g.mul(.59).add(variation.mul(.41)))
+      const crest=level.sub(u.mul(.64).sin().mul(.105))
+      const bar=ledge?smoothstep(.435,.894,crest.add(u.mul(.081)).sub(pores.mul(.059))).oneMinus():
+        smoothstep(.032,.225,crest.sub(2.61).abs().add(medium.r.sub(.5).mul(.16))).oneMinus().mul(patch)
+      const facing=stoneNormal.y.abs().oneMinus().clamp(0,1)
+      const crossUV=vec2(strike.mul(.324).add(y.mul(.039)),band.mul(.648))
+      const record=laminae?texture(laminae,crossUV):null
+      const silt=record?record.b:weatherAt(crossUV).a
+      const lightGrains=record?record.r:silt.mul(.5)
+      const iron=record?record.g:silt.oneMinus().mul(.4)
+      const strata=patch.mul(.53).add(ledge?1.09:tor?.45:.74).mul(facing.mul(.65).add(.35))
+      const relief=record?record.a.sub(.5):silt.sub(.5)
+      const bleached=lightGrains.mul(strata).add(bar.mul(ledge?.92:.37)).mul(.94)
+        .add(small.g.sub(.5).mul(.12)).clamp(0,1)
+      const ferric=iron.mul(strata).mul(1.27).clamp(0,1)
+      const fleck=smoothstep(.62,.85,small.b.add(small.g.sub(.49).mul(.28)))
+      const patchy=smoothstep(.295,.68,film.add(pores.mul(.112)).add(seep.mul(.077)))
+      const blackening=smoothstep(.51,.76,film.add(large.r.sub(.5).mul(.21)).add(spalls.mul(.061)))
+        .mul(facing).mul(weathering)
+      color=color.mul(vec3(1.01,1.003,.94))
+      const quartz=color.mul(vec3(1.26,1.94,2.32)).add(vec3(.085,.07,.049))
+      color=mix(color,quartz,bleached)
+      color=mix(color,color.mul(vec3(.76,.415,.194)),ferric.mul(.87))
+      color=color.mul(silt.sub(.48).mul(strata).mul(.81).add(1))
+      color=color.mul(fleck.mul(-.29).add(1))
+      color=mix(color,color.mul(vec3(.53,.758,.97)),patchy.mul(weathering).mul(tor?.32:.61))
+      color=mix(color,color.mul(vec3(.38,.47,.54)),blackening.mul(.68))
+      // Salt and iron move along the open pores at inclined contacts.
+      // The pale rind ends in a dark, broken lip where it has flaked off.
+      const rind=large.r.mul(.43).add(medium.g.mul(.38)).add(small.r.mul(.19))
+        .add(fleck.mul(.036)).add(pores.mul(.061)).sub(silt.sub(.5).mul(.087))
+        .add(level.mul(8.27).sin().mul(.047)).add(seep.mul(.069))
+      const veil=smoothstep(.555,.638,rind).mul(weathering).mul(tor?.49:.93)
+      const rim=smoothstep(.548,.566,rind).mul(smoothstep(.566,.584,rind).oneMinus()).mul(weathering)
+      const ash=color.mul(vec3(.74,1.23,1.53)).add(vec3(.079,.094,.107))
+      color=mix(color,ash,veil).mul(rim.mul(-.17).add(1))
+      const line=level.sub(band.mul(.18)).add(medium.r.sub(.5).mul(.021))
+      const seam=smoothstep(.016,.047,line.sub(ledge?.41:1.021).abs()).oneMinus().mul(patch)
+      color=mix(color,color.mul(vec3(1.39,1.71,1.94)),seam)
+      bump=bump.add(vec3(-.085,1,.04).mul(relief).mul(strata).mul(.93))
     }
     if(rock==='granite') {
       // Separate centimetre-scale oxidation from feldspar and dark mica.
@@ -179,14 +226,14 @@ export function stoneMaterial(rock,{
     }
     const exposure=smoothstep(.18,.92,n.y)
     const bank=waterline===null?float(0):smoothstep(.15,1.17,world.y.sub(waterline)).oneMinus()
-    const source=variation.mul(.76).add(exposure.mul(.215)).add(visibility.oneMinus().mul(.084))
-      .add(bank.mul(.167)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.066))
+    const source=variation.mul(.73).add(exposure.mul(.194)).add(visibility.oneMinus().mul(.071))
+      .add(bank.mul(.235)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.045))
     const eroded=source.add(pores.mul(.1)).add(small.g.sub(.5).mul(.26))
     matte=smoothstep(.598,.708,eroded).mul(moss).mul(wet.oneMinus()).mul(age.mul(1.23).min(1))
     crust=smoothstep(.645,.736,medium.r.mul(.33).add(small.r.mul(.34)).add(large.g.mul(.33)).add(pores.mul(.17))).mul(moss).mul(wet.oneMinus()).mul(age)
     const lichen=vec3(.44,.411,.283).mul(small.g.mul(1.2).add(.47))
     color=mix(color,lichen,crust.mul(.43))
-    const mossColor=mix(vec3(.009,.021,.005),vec3(.084,.145,.022),smoothstep(.24,.81,small.g.add(pores.mul(.44))))
+    const mossColor=mix(vec3(.008,.015,.003),vec3(.089,.136,.021),smoothstep(.24,.81,small.g.add(pores.mul(.44))))
     const grazing=n.dot(cameraPosition.sub(world).normalize()).abs().oneMinus().clamp(0,1).pow(3)
     // Fine shoots resolve as height variation nearby. A soft grazing
     // response remains when those heights collapse to one filtered sample.
@@ -199,16 +246,16 @@ export function stoneMaterial(rock,{
     const oxidized=smoothstep(.42,.68,variation.add(y.mul(12.4).sin().mul(.09)))
     color=mix(color.mul(vec3(.77,.91,1.14)),color.mul(vec3(1.03,1.01,.92)),oxidized)
   }
-  mat.colorNode=color.mul(visibility.mul(.245).add(.81))
-  if(occlusion)mat.aoNode=visibility.mul(.71).add(.29)
+  mat.colorNode=color.mul(visibility.mul(.202).add(.84))
+  if(occlusion)mat.aoNode=visibility.mul(.64).add(.36)
   mat.roughnessNode=rough.clamp(.18,1)
   const diagnostic={moisture:wet,lichen:crust,moss:matte,roughness:rough,accessibility:visibility,grain:variation,joints:fissure.add(seep.mul(.4))}
   if(diagnostic[debug]) mat.outputNode=vec4(vec3(diagnostic[debug]),1)
   mat.roughness=lithologies[rock].roughness
-  if(normalMap||erosion||weather) {
+  if(normalSamples||erosion||weather) {
     let detail=poresNormal.mul(exposed.mul(1.13)).add(bump)
-    if(normalMap){
-      const [x,y,z]=sample(normalMap).map(t=>t.xy.mul(2).sub(1).mul(strength))
+    if(normalSamples){
+      const [x,y,z]=normalSamples.map(t=>t.xy.mul(2).sub(1).mul(strength))
       detail=detail.add(blend(vec3(0,x.y,x.x),vec3(y.x,0,y.y),vec3(z.x,z.y,0)).mul(exposed.mul(-.65).add(1)))
     }
     const perturb=sourceCoordinates?rotate(detail,stoneFrame,worldFrame):detail

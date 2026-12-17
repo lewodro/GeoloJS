@@ -36,10 +36,11 @@ export type Formation='wall'|'shelf'|'pillar'
 export interface Detachment extends Pick<Stone,'x'|'z'|'yaw'|'tilt'|'roll'|'embed'|'age'|'mask'|'apron'> {
   id?:string; source:XYZ; size:XYZ
 }
-export interface Cliff extends Geology {id?:string; cut?:boolean; form?:Formation; mask?:boolean; embed?:number; apron?:number; targetTriangles?:number; detach?:Detachment}
+export interface Cliff extends Geology {id?:string; cut?:boolean; form?:Formation; mask?:boolean; embed?:number; apron?:number; targetTriangles?:number; reduction?:'quadric'|'midpoint'; profile?:'game'|'full'; detach?:Detachment}
 export interface Outcrop extends Shape {
   detached?:Shape & {seam:Uint32Array; wallSeam:Uint32Array; bounds:Bounds; audit:Audit}
   peak:XYZ
+  profile:'game'|'full'
   rock:Rock; seed:number; lod:Tier; cut:boolean; form:Formation; bounds:Bounds; audit:Audit
   triangles:number; cellSize:number; initialTriangles:number; reductionAccepted:boolean
 }
@@ -67,6 +68,7 @@ export interface Batch extends Shape {colors:Float32Array; normals:Float32Array;
 export interface OcclusionSettings {resolution?:number;directions?:number;radius?:number;groundY?:number|null}
 export function bakeOcclusion(data:Shape & {normals:Float32Array},settings?:OcclusionSettings):Float32Array
 export interface Cell extends Batch {material:Rock; key:string;visibility?:Float32Array;exposure?:Uint8Array;joints?:Float32Array}
+export function visibleIndices(cell:Cell,terrain:Grid,options?:{clearance?:number}):Pick<Cell,'indices'|'ranges'> & {removedTriangles:number}
 export interface Fine {id:string; x:number; z:number; diameter:number; area:number; material:Rock; color:XYZ}
 export type Grain=Pick<Fine,'material'|'diameter'>
 export interface GravelOptions {seed?:number;rock?:Rock;resolution?:number;tile?:number}
@@ -78,6 +80,7 @@ export interface Result {
 export const lithologies: Record<Rock,{color:XYZ;roughness:number;tile:number}>
 export function bed(x:number,y:number,z:number):number
 export function sediment(x:number,y:number,z:number):number
+export function laminaData(size?:number,seed?:number):Uint8Array
 export function grain(rock:Rock,x:number,y:number,z:number):number
 export function stream(seed:number,id:string,channel:string):()=>number
 export function outcrop(options?:Cliff):Outcrop

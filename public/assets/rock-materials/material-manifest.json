@@ -14,6 +14,17 @@
       "rights": "https://polyhaven.com/license",
       "normalUrl": "./assets/rock-materials/rock_pitted_mossy_nor_gl_1k.jpg",
       "heightUrl": "./assets/rock-materials/rock_pitted_mossy_disp_1k.jpg"
+    },
+    {
+      "name": "Rock Face",
+      "source": "https://polyhaven.com/a/rock_face",
+      "authors": ["Greg Zaal", "Dario Barresi"],
+      "sizeM": [2.38, 2.38],
+      "license": "CC0-1.0",
+      "rights": "https://polyhaven.com/license",
+      "imgUrl": "./assets/rock-materials/rock_face_diff_1k.jpg",
+      "normalUrl": "./assets/rock-materials/rock_face_nor_gl_1k.jpg",
+      "roughnessUrl": "./assets/rock-materials/rock_face_rough_1k.jpg"
     }
   ],
   "assets": [

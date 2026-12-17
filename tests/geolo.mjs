@@ -36,9 +36,19 @@ test('real worker: matching arrays, stale revisions, interruption and recovery',
   assert.deepEqual(await active,compile({...field,revision:3}))
   for(const plan of [{...field,lod:'mid'},{...field,lod:'near'},{cliff:{cut:true},lod:'far',occlusion:{groundY:0,directions:8}},
     {cliff:{detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:2.41}},lod:'far',joints:true,occlusion:{directions:4}},
+    {cliff:{profile:'game',detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:2.41}},lod:'far',joints:true,occlusion:{directions:4}},
+    {cliff:{profile:'game',cut:true,detach:{source:[-1.72,1.48,.61],size:[1.67,.33,3.18],z:-1.7}},lod:'far',joints:true},
     {pieces:[{id:'block',segments:16,kind:'slab',age:.7,source:[1,.8,.2],toolMarks:true}],occlusion:{groundY:0}}]){
     const input={...plan,revision:4}
-    assert.deepEqual(await client.build(input),compile(input))
+    const result=await client.build(input),sync=compile(input)
+    if(plan.cliff?.detach)for(const model of [result,sync]){
+      const {cells:[cell],objects:[slab,wall]}=model
+      const range=cell.ranges[0]
+      const volume=auditMesh(cell.rockPositions.subarray(0,3*range.vertices),cell.indices.subarray(0,range.count)).signedVolume
+      assert.equal(slab.audit.signedVolume,volume)
+      assert.ok(slab.audit.signedVolume<wall.audit.signedVolume)
+    }
+    assert.deepEqual(result,sync)
   }
   await assert.rejects(client.build({revision:5,pieces:[{}]}),/id/)
   const cancelled=client.build({revision:6,cliff:{}})

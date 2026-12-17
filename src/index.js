@@ -9,6 +9,8 @@ import {planSections,lining,excluded} from './plan.js'
 export {piece,outcrop}
 export * from './geology.js'
 export {gravelData} from './gravel.js'
+export {laminaData} from './laminae.js'
+export {visibleIndices} from './buried.js'
 export * from './contact.js'
 export * from './plan.js'
 export {auditMesh} from './landscaping-field.js'

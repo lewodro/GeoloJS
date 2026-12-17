@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import {woodland} from './forest.js'
-import {reflector,positionWorld,cameraPosition,vec2,vec3,float,mix} from 'three/tsl'
+import {streamSurface,reflectedBank} from './water.js'
+import {studyTerrain,studySky} from './stage.js'
 import {fieldPlan} from './field.js'
 import survey from './feldrain.json' with {type:'json'}
 import {stream,heightAt,scatter,talusFan} from '../src/index.js'
@@ -14,18 +15,21 @@ function ground(x,z) {
   const d=Math.abs(z-river(x))
   const width=1.23+.18*Math.cos(x*1.9)+.081*Math.sin(x*4.1)+.088*Math.sin(7.7*z+x*.9)
   return -.29*clamp((width-d)*2.4)+.046*Math.sin(x*3+z)*Math.cos(3*z)+.045*Math.sin(x*1.7-z*.6)+
-    Math.max(0,-z-1.6)*.31+Math.max(0,Math.abs(x)-5)*.11
+    Math.max(0,-z-1.6)*.31+Math.max(0,Math.abs(x)-5)*.11+
+    clamp((-z-.34)*.57)**2*(1.12+.32*Math.sin(.82*x-.66*z)+.27*Math.cos(1.36*x+z))
 }
-function grid() {
-  const origin=[-12,-9],step=[.25,.25]
-  return {origin,step,rows:Array.from({length:85},(_,j)=>Array.from({length:97},(_,i)=>ground(origin[0]+i*.25,origin[1]+j*.25)))}
+function grid(game) {
+  const pitch=game?.5:.25,origin=[-12,-9],step=[pitch,pitch]
+  return {origin,step,rows:Array.from({length:21/pitch+1},(_,j)=>
+    Array.from({length:24/pitch+1},(_,i)=>ground(origin[0]+i*pitch,origin[1]+j*pitch)))}
 }
-export function makePlan({view,rock,lod,seed,slope,form='wall'}) {
+export function makePlan({view,rock,lod,seed,slope,form='wall',profile='full'}) {
   const world={rock,lod,seed}
+  const game=profile==='game'
   if(rock!=='sandstone')form='wall'
   if(view==='field') return {...world,...fieldPlan(survey,slope,seed-42)}
   if(view==='cut') {
-    const cliff={cut:true,form}
+    const cliff={cut:true,form,profile}
     if(rock==='sandstone'&&form==='wall')cliff.detach={...fracture(),x:-1.72,z:-1.7,age:0}
     return {...world,cliff}
   }
@@ -41,7 +45,7 @@ export function makePlan({view,rock,lod,seed,slope,form='wall'}) {
       tilt:i===0?-.08:i===5?.055:undefined,restOn:i===4?['s2','s3']:[]}))
     return {...world,pieces}
   }
-  const terrain=grid()
+  const terrain=grid(game)
   const pieces=[
     {id:'fall',kind:'slab',x:-1.66,z:1.9,source:[-1.6,1.26,1.19],size:[1.96,.43,1.07],tilt:.076,embed:.13,yaw:-.07,weathering:0,age:0},
     {id:'fall-2',kind:'slab',x:-.34,z:1.99,source:[-.37,2.1,1.37],size:[1.56,.31,.84],yaw:.26,weathering:.03,age:.09,restOn:['fall']},
@@ -62,7 +66,15 @@ export function makePlan({view,rock,lod,seed,slope,form='wall'}) {
     {id:'shoal',kind:'pebble',line:path(x=>river(x)+.9),count:160,width:.58,diameter:[.046,.18],settings:{transport:.84}},
     {id:'path',kind:'chip',line:path(trail),count:620,width:1.36,diameter:grading,settings:{age:.03,weathering:0}}
   ]
-  for(const s of sections) pieces.push(...scatter(s,world))
+  for(const s of sections){
+    // The full tile already represents unresolved aggregate. Keep the
+    // largest grains and a stable subset of the remaining chips in relief.
+    const keep={path:.082,shore:.28,shoal:.25,stream:.46}[s.id]
+    for(const stone of scatter(s,world)){
+      if(game&&stone.size[0]<.24&&stream(seed,stone.id,'relief')()>keep)continue
+      pieces.push(stone)
+    }
+  }
   for(const p of pieces) {
     if(p.id.startsWith('path/'))p.embed=p.size[1]*.37
     if(p.id.startsWith('shore/')||p.id.startsWith('shoal/')||p.id.startsWith('stream/'))p.embed+=p.size[1]*.126
@@ -84,18 +96,42 @@ export function makePlan({view,rock,lod,seed,slope,form='wall'}) {
     if(p.size[0]<.16)p.detailCap='far'
     else if(p.size[0]<.38)p.detailCap='mid'
   }
-  const cliff={form}
+  const budget=form==='wall'?[76000,44000,0]:form==='shelf'?[55500,29500,0]:[47000,26100,0]
+  const cliff=game?{form,profile}:{form,targetTriangles:budget[lod==='near'?0:lod==='mid'?1:2]}
+  if(rock==='sandstone'&&form!=='wall') {
+    // Let the base of the outlier remain visible. A narrow tor produces
+    // a shorter apron than a long continuous bluff.
+    const scale=form==='pillar'?.56:.44
+    for(let i=0;i<3;i++){
+      const p=pieces[i]
+      p.size=p.size.map(x=>x*scale)
+      p.x=p.x*scale-1.11
+      p.z=1.57+(p.z-1.6)*scale
+      p.embed*=scale
+      p.segments=i===0?16:8
+    }
+    // Keep the two-contact solve after resizing the fractured pair.
+    // Shifting both centres together preserves the shared bearing.
+    pieces[1].segments=16
+    pieces[1].embed=0
+  }
   if(rock==='sandstone'&&form==='wall') {
     // The lower slab is cut from the same tetrahedra as the rock face.
     // A deep joint reaches the intact core behind the shallow fissures.
     pieces.shift()
     cliff.detach={...fracture(),
-      x:-1.67,z:2.41,embed:.16,tilt:.022,yaw:-.31,age:.74}
+      x:-1.67,z:2.27,embed:.146,tilt:.039,roll:.137,yaw:-.39,age:.74}
     pieces[0].z=2.19
     pieces[1].x=-2.95
     pieces[1].z=2.61
   }
-  return {...world,terrain,cliff,pieces,metresPerPixel:lod==='far'?.055:lod==='mid'?.028:.008}
+  if(game)for(const p of pieces){
+    if(p.segments)p.segments=8
+    else p.detailCap=p.size[0]<.39?'far':'mid'
+  }
+  const level=lod==='near'?0:lod==='mid'?1:2
+  const metresPerPixel=(game?[.044,.129,.289]:[.008,.028,.055])[level]
+  return {...world,terrain,cliff,pieces,metresPerPixel}
 }
 
 function surface(p,i,c,uv) {
@@ -107,13 +143,15 @@ function surface(p,i,c,uv) {
   g.computeVertexNormals()
   return g
 }
-export function setting(plan,view,result,weather,aggregate) {
+export function setting(plan,view,result,weather,aggregate,camera,environment='graybox') {
   const group=new T.Group(),r=stream(plan.seed,'ground','growth')
   const field=view==='field',wild=view==='outcrop',outdoors=field||wild
+  const stage=wild&&environment==='graybox'
   const {terrain:g}=plan
   const y=(x,z)=>heightAt(g,x,z)
   const p=[],i=[],c=[],distance=[]
-  const width=field?47:wild?97:2,depth=field?15:wild?85:2
+  const width=g?g.rows[0].length:2,depth=g?g.rows.length:2
+  const game=plan.cliff?.profile==='game'
   for(let row=0;row<depth;row++) for(let col=0;col<width;col++){
     const x=g?g.origin[0]+col*g.step[0]:col*160-80,z=g?g.origin[1]+row*g.step[1]:row*160-80
     const a=col+row*width
@@ -133,7 +171,8 @@ export function setting(plan,view,result,weather,aggregate) {
   }
   const land=surface(p,i,c)
   if(wild)land.setAttribute('trailDistance',new T.Float32BufferAttribute(distance,1))
-  const base=new T.Mesh(land,substrate(plan,view,result,weather,aggregate))
+  const base=new T.Mesh(land,substrate(plan,view,result,weather,aggregate,stage))
+  if(wild)base.renderOrder=-1
   base.receiveShadow=true
   group.add(base)
   if(field) {
@@ -154,37 +193,30 @@ export function setting(plan,view,result,weather,aggregate) {
   }
   if(wild) {
     {
-      const p=[],i=[]
-      for(let j=0;j<=140;j++){
-        const x=(j-70)*.14
-        for(let k=0;k<=10;k++) {
-          const z=river(x)+(k-5)*.352+.073*(r()-.5)
-          p.push(x,-.105+.011*Math.sin(x*14+z*13)+r()*.012,z)
-          const a=j*11+k
-          if(k<10&&j<140)i.push(a,a+1,a+11,a+11,a+1,a+12)
+      const p=[],i=[],flow=[]
+      const across=game?6:10,along=game?86:140
+      for(let j=0;j<=along;j++){
+        const x=(j/along-.5)*19.6
+        for(let k=0;k<=across;k++) {
+          const z=river(x)+(k/across-.5)*3.52+.073*(r()-.5)
+          const level=-.098+.0034*Math.sin(x*14+z*13)+r()*.0041
+          p.push(x,level,z)
+          flow.push(river(x),Math.max(0,level-y(x,z)))
+          const a=j*(across+1)+k,b=a+across+1
+          if(k<across&&j<along)i.push(a,a+1,b,b,a+1,b+1)
         }
       }
       const geo=surface(p,i)
-      {
-        const mat=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false})
-        const reflection=reflector({resolutionScale:.45,bounces:false})
-        const at=positionWorld
-        const ripple=at.x.mul(12).add(at.z.mul(43)).add(at.x.mul(9).sin().mul(2.5)).sin()
-          .add(at.z.mul(81).sub(at.x.mul(7)).add(at.x.mul(21).sin()).cos().mul(.55))
-        const dx=at.x.mul(32).sub(at.z.mul(47)).sin()
-        const normal=vec3(dx.mul(.041),1,ripple.mul(.087)).normalize()
-        const fresnel=float(1).sub(cameraPosition.sub(at).normalize().dot(normal).clamp(0,1)).pow(4)
-        reflection.uvNode=reflection.uvNode.add(vec2(dx.mul(.0024),ripple.mul(.014)))
-        reflection.target.rotation.x=-Math.PI/2
-        reflection.target.position.y=-.095
-        mat.colorNode=mix(vec3(.029,.086,.084),reflection.rgb.mul(1.02),fresnel.mul(.68).add(.34))
-        mat.opacityNode=fresnel.mul(.51).add(.44)
-        mat.addEventListener('dispose',()=>reflection.dispose())
-        const waterMesh=new T.Mesh(geo,mat)
-        waterMesh.add(reflection.target)
-        group.add(waterMesh)
-      }
+      geo.setAttribute('flow',new T.Float32BufferAttribute(flow,2))
+      const water=streamSurface(geo,camera)
+      group.userData.phase=water.userData.phase
+      group.add(water)
+      for(const cell of result.cells)if(cell.ranges)group.add(reflectedBank(cell,game))
     }
+  }
+  if(stage){
+    group.add(studyTerrain(),studySky())
+    return group
   }
   if(outdoors) {
     const p=[],i=[],c=[]
@@ -208,11 +240,12 @@ export function setting(plan,view,result,weather,aggregate) {
       tint.toArray(c,c.length)
     }
     const cover=plan.cliff?.form==='shelf'?3:plan.cliff?.form==='pillar'?1.06:5.4
-    for(let n=0;n<(field?4900:9300);n++){
+    for(let n=0;n<(field?4900:7100);n++){
       const x=(r()-.5)*(field?45:22),z=field?-8.8+6.6*r():-8+20*r()
       if(field?(x>1&&x<7):Math.abs(z-river(x))<1.18||Math.abs(z-trail(x))<.67||(Math.abs(x)<cover&&z<1.39&&z>-1.9)) continue
       const h=(.048+r()**3*.23)*(field?.71:1)
-      for(let b=0;b<10;b++) {
+      const dense=field||Math.abs(x)<6.4&&z>1.3&&z<8.2
+      for(let b=0;b<(dense?10:4);b++) {
         const X=x+(r()-.5)*.29,Z=z+(r()-.5)*.29
         blade(X,y(X,Z)-.014,Z,h*(.45+r()),.0021+r()*.0056,r()<.19?0xa48949:0x78813b,(r()-.45)*h)
       }
@@ -243,10 +276,10 @@ export function setting(plan,view,result,weather,aggregate) {
     }
     // Dry beech leaves settle in drifts beside the wash line and outcrop.
     // Fold each pair of lobes around its midrib. They share the grass draw.
-    if(wild)for(let k=0;k<5800;k++) {
+    if(wild)for(let k=0;k<4300;k++) {
       const x=(r()-.5)*19,z=1.28+r()**1.3*7
       if(Math.abs(z-river(x))<.96||Math.abs(z-trail(x))<.4||y(x,z)<-.115)continue
-      if(r()>.63+.32*Math.sin(x*2+z)*Math.cos(3.62*z))continue
+      if(r()>.61+.36*Math.sin(x*2+z)*Math.cos(3.62*z)||Math.abs(x)>8.1)continue
       const angle=6.28*r(),dx=Math.cos(angle),dz=Math.sin(angle)
       const length=.017+.033*r(),w=length*(.32+r()*.29)
       const tint=new T.Color().setHSL(.043+r()*.058,.47+.41*r(),.021+.075*r())
@@ -272,7 +305,8 @@ export function setting(plan,view,result,weather,aggregate) {
       mark(1.05,0,.047+curl,.57)
       i.push(a,tip,a+1,a+1,tip,a+2)
     }
-    add(surface(p,i,c),{vertexColors:true,side:T.DoubleSide,roughness:1})
+    const coverMesh=add(surface(p,i,c),{vertexColors:true,side:T.DoubleSide,roughness:1})
+    if(wild)coverMesh.layers.set(1)
   }
   if(wild) {
     group.add(woodland(plan.seed,y,river,trail,result))

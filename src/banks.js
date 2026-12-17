@@ -1,4 +1,4 @@
-import {sediment,stream} from './geology.js'
+import {stream} from './geology.js'
 import {smax,smin,clamp,createRockNoise} from './landscaping-field.js'
 
 // Horizontal coordinates are strike and cross-strike. The lithological
@@ -17,6 +17,73 @@ function jointPlanes(joint) {
 }
 const acrossStrike=(x,z,noise)=>x+.32*z+noise.fbm2(x*.55,z*.6,2)*.19
 const warp=(x,y,z,noise)=>noise.fbm3(x*.74+1,y*.81,z*.84,2)
+
+// Thin beds form a continuous scour surface. A resistant wedge carries
+// oblique, millimetre-scale laminae terminating at the next unconformity.
+// Most cracks in this member are bedding-parallel, unlike the nearby tor.
+function shelfFace(x,y,z,h,c,w,chip,side,back,base,noise) {
+  const u=x+.46*z
+  const level=h-.114*Math.sin(.82*u+.65)-.032*w
+  const cross=h+.126*Math.sin(.71*u+1.91*h)-.057*x+.018*chip
+  const lobe=.212*Math.cos(x*.94+.38)+.126*Math.sin(x*1.73+.43)
+  const lean=.225*(1-ramp(.06,.68,h))-.118*ramp(1.02,1.81,h)
+  const taper=.32*ramp(2.49,3.54,Math.abs(x-.42*h))
+  const angular=.12*Math.abs(.51*u+.63*h-.03)-.21
+  const wash=.164*ramp(.22,.71,x+.3*chip)*ramp(1.42,.48,level)
+  const run=noise.fbm3(u*1.21,h*13.4,z*2.35,2)
+  const shell=z-.971-.46*c.face+.086*w-.42*lobe+lean+taper+angular-.049*run+.048*chip
+  const groove=(v,t,r)=>1-ramp(.0,r,Math.abs(v-t))
+  const creases=.145*groove(level,.365,.079)+.182*groove(level,.946,.096)
+    +.106*groove(cross,.651,.058)+.09*groove(cross,.785,.065)
+    +.134*groove(level,1.284,.081)+.073*groove(cross,1.478,.073)
+  const lens=.177*groove(level,.495,.16)*ramp(-1.11,1.53,x)
+  const shelf=.18*ramp(.57,.654,cross)*ramp(1.31,1.04,cross)*ramp(2.41,.84,x)
+  const scour=ramp(.21,.6,h)*ramp(1.03,.86,h)*(.19+.12*Math.sin(1.17*x))
+  const slot=Math.min(.058-Math.abs(x-1.79+.56*z+.16*h+.074*w),z-.59,h-1.03)
+  let d=smax(shell+creases-lens-shelf+scour+wash,slot,.025)
+  const left=.73*ramp(.59,1.76,h)*ramp(.42,2.52,-x)
+  const chamfer=.35*ramp(2.51,3.4,Math.abs(x))+.04*chip
+  const crown=y-c.crown+.119*w+.045*chip+.109*groove(level,1.64,.089)
+  d=smax(d,crown,.054)
+  return smax(d,Math.max(side+left+chamfer+.076*run,back+.071*w,base),.08)
+}
+
+// A through-going master joint flares at the crown. Cross joints arrest
+// against a thicker bed below. Offset the two lips independently so the
+// shaded return is a real sloping wall behind the sunlit fracture plane.
+function pillarFace(x,y,z,h,c,w,chip,side,back,base,shift) {
+  const u=x+.195*z+.076*w+.072*(h-2.1)+.09*shift
+  const master=u+.346+.069*Math.sin(h*2.29)
+  const buttress=ramp(1.76,.14,h),top=ramp(3.41,4.52,h)
+  const tip=.52+.19*w+.064*shift
+  const slit=.028+.106*ramp(1.41,3.8,h)+.045*ramp(.1,.63,z)
+  const crack=Math.min(slit-Math.abs(master),z+.025+.244*top,h-tip)
+  const toe=Math.abs(master+.39)-.365
+  const plane=u>0?.094*u:-.165*u
+  const ledge=1-ramp(.017,.19,Math.abs(h-1.835+.057*w))
+  const ledge2=1-ramp(.016,.117,Math.abs(h-3.183-.061*w+.037*x))
+  const split=1-ramp(.006,.074,Math.abs(h-2.272+.053*w-.073*u))
+  const lip=1-ramp(.063,.43,Math.abs(h-2.61+.083*chip))
+  const rear=ramp(.12,-.16,master)
+  const face=1.092+.269*buttress+.11*lip-.226*rear-.143*top+.18*c.face
+  const shoulder=Math.max(.0,Math.abs(x+.082*z)-.94)*.67
+  const crushed=.158*ramp(.0,.32,Math.abs(master))-.158
+  let d=z-face+plane+shoulder-crushed+.105*w+.067*chip+(.08+.21*rear)*ledge+
+    .181*ledge2+.082*split-.115*buttress+.074*(.84-h)*rear+.087*Math.sin(5.18*h+.6*u)
+  const flank=side+.087*w+.09*chip+.172*ramp(.7,1.86,h)+
+    .133*ledge+.146*ledge2+.095*u-.172*buttress+.23*top+.068*Math.sin(4.63*y+.65*z)
+  d=smax(d,Math.max(flank,back+.066*w,base),.097)
+  const crown=y-c.crown+.092*w+.065*chip+Math.max(0,.15-toe)*.13
+  d=smax(d,crown,.079)
+  d=smax(d,crack,.028)
+  const line=x-.537-.163*z+.149*h-.046*w
+  const split2=Math.min(.048-Math.abs(line),z-.46,3.171-h,h-2.55+.079*w)
+  const split3=Math.min(.079-Math.abs(u-.861+.231*h-.11*w),z-.11,1.86-h,h-.31+.18*chip)
+  const broken=Math.min(.075-Math.abs(h-1.867+.086*chip+.106*u),z-.74-.29*u,x+.04,1.49-x)
+  const notch=Math.min(.058-Math.abs(h-3.16+.038*w+.049*u),z-.56,u+.51)
+  const spall=Math.min(.138-Math.abs(master+.039-.41*h-.186*w),z-.4,1.358-h+.18*w,h-.39)
+  return smax(d,Math.max(split2,split3,broken,notch,spall),.026)
+}
 
 // Keep a signed coordinate through the plane even when the opening is
 // narrower than a triangle. Alternating signs across successive joints
@@ -55,18 +122,9 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
     [[-6.45,.83],[-5.36,1.42],[-4.86,2.28],[-4.16,2.63],[-3.64,3.35],[-2.2,3.71],[-1.62,3.66],[-.48,3.33],[.22,2.11],[1.2,2.19],[1.58,3.67],[2.65,3.79],[3.82,3.34],[4.36,2.37],[5.57,1.48],[6.48,.68]]
   for(const p of profile){ p[0]+=(rnd()-.5)*.36;p[1]+=(rnd()-.5)*.36 }
   const fractures=jointPlanes(joint)
-  if(pillar) {
-    // A long upright remnant has one dominant, partly open joint that
-    // dies out in the thicker lower bank.
-    fractures[5].aperture=.128
-    fractures[5].length=1.36
-    fractures[5].end=1.17
-  }
   const facets=stream(seed,'mass','face-dip')
   const columns=fractures.map(()=>({strike:(facets()-.5)*.44,tilt:(facets()-.31)*.251}))
-  const limits=shelf?[-1.42,.09,.38,.53,.74,.85,1.08,1.26,1.38,1.68,1.82,2.38]:contacts
-  const depths=shelf?[.78,.91,.998,1.02,.92,1.008,.925,1.055,1.073,.98,.917]:front
-  const layers=depths.map((depth,i)=>{
+  const layers=front.map((depth,i)=>{
     const pieces=fractures.map(()=>{
       // Fractures propagate through several beds. The exposed face recedes
       // by the depth of a missing fragment only where that fragment fell.
@@ -74,7 +132,7 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       return {offset:(joint()-.5)*.29-(lost?.25+joint()*.29:0),slope:(joint()-.5)*.48,dip:(facets()-.46)*.51,
         chip:.027+joint()*.128,shale:joint()<.54,cut:joint()*1.27+.11}
     })
-    return {lo:limits[i],hi:limits[i+1],depth,hard:strength[i],pieces}
+    return {lo:contacts[i],hi:contacts[i+1],depth,hard:strength[i],pieces}
   })
   const crossCuts=[-1.31,-.42,.52,1.57].map(z=>z+(joint()-.5)*.33)
   const recess=stream(seed,'bed','alcove')
@@ -88,13 +146,14 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       let crown=h0+(h1-h0)*clamp((across-x0)/(x1-x0),0,1)
       const talweg=noise.fbm2(x*.68+1.6,z*.91,3)
       if(shelf) {
-        crown=1.62+flank*.35+.082*x-.082*z+.14*talweg+.14*Math.cos(1.42*x+shift)-
-          .73*ramp(2.33,3.46,Math.abs(across))
+        crown=1.72+flank*.35+.063*x-.12*z+.123*talweg+.117*Math.cos(1.42*x+shift)-
+          .39*ramp(2.43,3.56,Math.abs(across))+.18*ramp(.36,.19,Math.abs(x-.96))
       }else if(pillar) {
         crown=4.27+.29*flank+.104*x-.094*z+.21*talweg-.41*ramp(.69,1.54,Math.abs(across))-
           .93*ramp(.89,1.43,-across)
       }else {
-        crown+=talweg*.32-.11*z+flank*Math.sin(.69*x+shift)+collapse*Math.exp(-.59*(across-shift)**2)
+        crown+=talweg*.39-.118*z+flank*Math.sin(.69*x+shift)+collapse*Math.exp(-.59*(across-shift)**2)
+        if(!karst)crown+=.35*ramp(1.14,2.14,across)*ramp(3.88,2.16,across)-.21*ramp(-.3,-1.7,across)
       }
       const cross=z-.32*x+.14*talweg
       let jointGap=4
@@ -102,12 +161,17 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       const face=(.26*Math.sin(1.34*x+.88)+.25*talweg+.2*Math.cos(.53*x-1.3))*(shelf?.57:pillar?.45:1)
       const footprint=Math.max(Math.abs(x+.12*z)-extent,z-1.24-face,-rear-.13-z)
       const channels=karst?noise.worley2(x*.89+1.2,z*1.1):null
-      return {crown,footprint,across,face,jointGap,talweg,channels}
+      const base=-.085*x+.04*z+.035*Math.sin(.82*x+.63*z)+.011*Math.sin(2.4*x-.71*z)
+      const fold=.014*Math.sin(2.2*x+z*1.41)
+      return {crown,footprint,across,face,jointGap,talweg,channels,base,fold}
     },
     sample(x,y,z,c) {
-      const h=sediment(x,y,z)
       const base=-.55-y
       if(base>.24||y>c.crown+.74||c.footprint>1.3)return cut?Math.max(base,y-c.crown,c.footprint,-z):Math.max(base,y-c.crown,c.footprint)
+      const h=y+c.base+.022*Math.sin((y+c.base)*3.1+x*.79+z*.66)+c.fold
+      // The inner return has no exposed boundaries in this region.
+      if(!shelf&&!pillar&&!karst&&z<-.91&&z> -1.65&&Math.abs(x)<5.36&&y>-.28&&y<c.crown-1.11)
+        return cut?-z:-.27
       const w=warp(x,y,z,noise)
       const u=c.across+.11*w
       let k=0
@@ -119,15 +183,14 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       const active=ramp(f.end-.2,f.end+.36,y)
       const crack=1-ramp(0,f.aperture+.09,Math.abs(seam))
       const back=-rear-z+c.talweg*.115
-      let side=Math.abs(x+.085*z+.044*w)-extent
-      if(pillar) {
-        const notch=1-ramp(.025,.43,Math.abs(h-1.85-.137*w))
-        const basal=ramp(1.34,.12,h)
-        const joint=1-ramp(.005,.135,Math.abs(z-.24-.105*y+.18*w))
-        side+=.188*notch+.055*y+.125*w-.17*ramp(2.45,3.45,h)+x*y*.025+
-          .094*Math.sin(3.21*h+.81*z+.86*w)+.045*Math.cos(8.27*h+.51*z)+.18*joint-.13*basal
-      }else if(shelf)side+=.07*Math.sin(11*h+.86*x)+.083*w+.19*ramp(.74,1.97,h)
-      const basement=Math.max(side,back,z+(shelf?.17:.57),y-c.crown+.22)
+      const side=Math.abs(x+.085*z+.044*w)-extent
+      if(shelf||pillar) {
+        const chip=noise.fbm3(x*3.47,y*4.18,z*3.64,2)
+        const d=shelf?shelfFace(x,y,z,h,c,w,chip,side,back,base,noise):
+          pillarFace(x,y,z,h,c,w,chip,side,back,base,shift)
+        return cut?Math.max(d,-z):d
+      }
+      const basement=Math.max(side,back,z+.57,y-c.crown+.22)
       let d=basement
       let n=0
       while(n<layers.length-1&&h>layers[n].hi)n++
@@ -173,23 +236,29 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       const softLamina=.072*(1-ramp(.0,.062,Math.abs(h-2.74-shear)))+
         .091*(1-ramp(.0,.064,Math.abs(h-1.067-.17*Math.cos(.82*x)+shear*.54)))
       const upper=1-ramp(.06,.64,Math.abs(h-2.77))
-      const retreat=shelf?.51*softLamina+.044*flute+.025*Math.sin(h*21.8+.41*x+.56*w):
-        scoop*(pillar?.31:1)+softLamina+rake*(.36+upper*.69)+.036*flute
+      const retreat=scoop+softLamina+rake*(.31+upper*.71)+.038*flute
+      // One local cross-set truncates the upper bank. Shallow scoops
+      // follow the softer grains immediately below.
+      const rakeBed=h-.15*Math.sin(.85*x+.59*z)+.112*x+.033*w
+      const reach=ramp(-5.4,-3.69,x)*ramp(.42,-1.45,x)
+      const fluteLip=reach*((1-ramp(.021,.127,Math.abs(rakeBed-1.984)))*.21
+        -(1-ramp(.057,.295,Math.abs(rakeBed-2.182)))*.12)
+      const arch=1-ramp(.01,.28,Math.abs(h-1.47-.108*Math.cos(1.78*x+.31)+.052*fractureRough))
+      const pocks=arch*ramp(.08,.75,x)*ramp(4.9,3.22,x)*ramp(-.42,.19,fractureRough+.57*w)
       for(let j=Math.max(0,n-1);j<=Math.min(layers.length-1,n+1);j++) {
         const layer=layers[j],p=layer.pieces[k]
         const t=h-layer.lo,s=layer.hi-h
         const lip=Math.min(s,t)
         const dissolve=(1-layer.hard)*.13
         const offset=p.offset+(p.slope+dip.strike)*center+(h-1.67)*dip.tilt
-        const face=layer.depth+c.face+offset*(shelf?.22:pillar?.61:1)+.095*w-.29*taper+
-          (t-s)*p.dip*.38-(pillar?.31:0)
+        const face=layer.depth+c.face+offset+.095*w-.29*taper+(t-s)*p.dip*.38
         const edge=Math.max(.0,p.chip-lip)*.42
         const undercut=p.shale?(1-ramp(.0,.22,t))*.08:0
-        const chip=Math.max(0,p.chip*1.6-seam)*(.68+.6*layer.hard)*(shelf?.23:1)
-        let wall=z-face+edge+chip+undercut+(micro+retreat)*(shelf?.71:pillar?.77:1)
-        wall+=dissolve*(.5+.5*w)*(shelf?.57:1)
-        wall+=Math.max(0,.15-Math.abs(t-p.cut-.18*w))*(shelf?.34:.6)
-        const jointWidth=f.aperture*(shelf?.37:.96)
+        const chip=Math.max(0,p.chip*1.38-seam)*(.56+.54*layer.hard)
+        let wall=z-face+edge+chip+undercut+micro+retreat+fluteLip+.24*pocks
+        wall+=dissolve*(.5+.5*w)
+        wall+=Math.max(0,.15-Math.abs(t-p.cut-.18*w))*.6
+        const jointWidth=f.aperture*(.95+.34*ramp(.5,3.11,h))
         const fissure=Math.min(jointWidth-Math.abs(seam),Math.max(z-face+f.length,y-c.crown+.69),y-f.end-.22*w)
         wall=smax(wall,fissure,.035)
         // The beds overlap in their core. Partings open only at the rim.
@@ -202,7 +271,7 @@ export function makeBanks(rock,seed,noise,cut,form='wall') {
       const cap=layers[n]
       roof+=.1*(1-cap.hard)*ramp(0,.15,h-cap.lo)
       roof+=active*crack*.31+(1-ramp(.012,.19,c.jointGap))*.11
-      const transverse=Math.min((shelf?.022:.048)-c.jointGap+.012*w,y-c.crown+(shelf?.24:.76)+.14*fractureRough)
+      const transverse=Math.min(.048-c.jointGap+.012*w,y-c.crown+.76+.14*fractureRough)
       d=smax(d,transverse,.019)
       d=smax(d,roof,.085)
       d=smax(d,Math.max(side+.049*w,back,base),.075)

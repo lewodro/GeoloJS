@@ -40,10 +40,10 @@ function noiseLattice(seed, offset) {
   function value3(x, y, z) {
     const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
     const fx = fade(x - ix), fy = fade(y - iy), fz = fade(z - iz);
-    const c = (dx, dy, dz) => hash3i(ix + dx, iy + dy, iz + dz);
+    const jx=ix+1,jy=iy+1,jz=iz+1;
     return mix(
-      mix(mix(c(0, 0, 0), c(1, 0, 0), fx), mix(c(0, 1, 0), c(1, 1, 0), fx), fy),
-      mix(mix(c(0, 0, 1), c(1, 0, 1), fx), mix(c(0, 1, 1), c(1, 1, 1), fx), fy),
+      mix(mix(hash3i(ix,iy,iz),hash3i(jx,iy,iz),fx),mix(hash3i(ix,jy,iz),hash3i(jx,jy,iz),fx),fy),
+      mix(mix(hash3i(ix,iy,jz),hash3i(jx,iy,jz),fx),mix(hash3i(ix,jy,jz),hash3i(jx,jy,jz),fx),fy),
       fz
     );
   }
@@ -218,6 +218,7 @@ export function marchingTetrahedra(grid) {
   const tags = new Uint32Array(7 * windowSize), ids = new Uint32Array(tags.length);
   const cornerIdx = new Int32Array(8);
   const cornerVal = new Float64Array(8);
+  const offsets = Int32Array.from(CUBE_CORNERS, ([x,y,z])=>idx(x,y,z));
   function vertexOnEdge(la, lb) {
     const lo = Math.min(la, lb), d = Math.abs(la - lb);
     const slot = 7 * (lo % windowSize) + (d < plane
@@ -241,9 +242,9 @@ export function marchingTetrahedra(grid) {
   }
   for (let z = 0; z < nz - 1; z += 1) for (let y = 0; y < ny - 1; y += 1) for (let x = 0; x < nx - 1; x += 1) {
     let anyNeg = false, anyPos = false, anyFragment = false;
+    const base=idx(x,y,z);
     for (let c = 0; c < 8; c += 1) {
-      const o = CUBE_CORNERS[c];
-      const i = idx(x + o[0], y + o[1], z + o[2]);
+      const i = base+offsets[c];
       cornerIdx[c] = i;
       cornerVal[c] = values[i];
       if (cornerVal[c] < 0) anyNeg = true; else anyPos = true;

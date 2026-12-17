@@ -30,7 +30,7 @@ export function grain(rock,x,y,z,h=sediment(x,y,z)) {
   if(rock==='granite') return 1+.056*fine+.09*Math.sin(x*2.7-z*2.1+y*.64)
   if(rock==='limestone') return .95+.065*Math.sin(11*h)+.07*fine
   const phase=(h+.125*Math.sin(h*3.13+.47))*2*Math.PI/.47
-  return .98-.081*Math.cos(phase)+.06*Math.sin(h*36+.5)+.047*Math.cos(h*95)+.046*fine
+  return 1.034-.058*Math.cos(phase)+.033*Math.sin(h*36+.5)+.028*Math.cos(h*95)+.037*fine
 }
 
 // Bleached sandstone pinches out into the ferruginous matrix. Its lenses
@@ -44,7 +44,7 @@ function mineral(x,h,z) {
     broad(lower,.102+.103*Math.sin(u*.87+.3))*.84+
     broad(h-1.92-.07*Math.sin(u*.61),.058+.048*Math.cos(u*.48))*.56
   const oxide=.5+.5*Math.sin(4.6*h+1.06*Math.sin(.91*u+h))
-  return [1+.19*pale+.083*oxide,1+.84*pale-.086*oxide,1+.98*pale-.087*oxide]
+  return [1+.15*pale+.083*oxide,1+.58*pale-.076*oxide,1+.72*pale-.083*oxide]
 }
 
 export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone',tint=1) {

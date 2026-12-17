@@ -41,14 +41,20 @@ try {
     assert.equal(texture.status,200);
     assert.equal(Buffer.from(await texture.arrayBuffer()).toString('ascii',8,12),'WEBP');
   }
-  assert.equal(scans.length,1);
+  assert.equal(scans.length,2);
   assert.deepEqual(scans[0].sizeM,[1,1]);
-  assert.equal(scans[0].license,'CC0-1.0');
-  for (const [field,sha] of Object.entries({
+  assert.deepEqual(scans[1].sizeM,[2.38,2.38]);
+  const hashes=[{
     normalUrl:'070501836252ec7a7c2193531095fe4d442b649b9374361500183c3ed832f2fb',
     heightUrl:'c05815604bb56b9a42f8e4c5ff00c294e79787236b5e003284aabaf221528831'
-  })) {
-    const response=await fetch(new URL(scans[0][field],base));
+  },{
+    imgUrl:'cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2',
+    normalUrl:'e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef',
+    roughnessUrl:'70ddfc5d7f292909d18ad56dbb1ff7c3a65809dc031854356c7a6978cb446219'
+  }];
+  for(const [index,scan] of scans.entries())for(const [field,sha] of Object.entries(hashes[index])){
+    assert.equal(scan.license,'CC0-1.0');
+    const response=await fetch(new URL(scan[field],base));
     assert.equal(response.status,200);
     const bytes=Buffer.from(await response.arrayBuffer());
     assert.equal(createHash('sha256').update(bytes).digest('hex'),sha);

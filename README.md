@@ -6,11 +6,13 @@
 
 A red sandstone bed emerges from a hillside, breaks into slabs, rounds off in a creek and reappears as aggregate on a path. In **Section**, pull the detached slab out of the wall and slide it home again. Every point on the fresh fracture has a mate. Explore a thin shelf and a jointed pillar or switch to limestone for solution pockets and stepped benches and granite for rounded corestones.
 
+The demo opens with **Game** geometry in a cool gray surround. Switch to [Woodland](https://maxliebscher.github.io/GeoloJS/?environment=woodland) to see the same stones in context. **Full** raises the geometry budget independently of the surroundings.
+
 ## Run locally
 
-Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8794/). Drag to orbit, scroll to zoom, use the crosshair to recenter and the play button for a short traverse. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit the optional sandstone scan. Start on a [shelf](http://127.0.0.1:8794/?form=shelf), [cut pillar](http://127.0.0.1:8794/?form=pillar&view=cut), [specimen group](http://127.0.0.1:8794/?view=stones) or [measured field edge](http://127.0.0.1:8794/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
+Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open [the local demo](http://127.0.0.1:8796/). Drag to orbit, scroll to zoom, use the crosshair to recenter and the play button for a short traverse. The example pauses when idle and caps motion at 60 fps. Use `?gl` to force WebGL 2, `?raw` for rock vertex colors or `?synthetic` to omit both optional scans. Start on a [shelf](https://maxliebscher.github.io/GeoloJS/?form=shelf), [cut pillar](https://maxliebscher.github.io/GeoloJS/?form=pillar&view=cut), [specimen group](https://maxliebscher.github.io/GeoloJS/?view=stones) or [measured field edge](https://maxliebscher.github.io/GeoloJS/?view=field). The parameters `rock`, `seed`, `lod` and `slope` also accept the values used by the example.
 
-For a local installation run `npm pack` here, then `npm install /path/to/geolojs-0.2.0.tgz` in the consuming project. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
+For a local installation run `npm pack` here, then `npm install /path/to/geolojs-0.3.0.tgz` in the consuming project. Install `three@0.185.0` for the adapters. The core imports no renderer and has no clock, camera, editor, network requests or animation loop.
 
 ## One plan, three resolutions
 
@@ -25,7 +27,7 @@ const plan = {
       source: [-1, 1.26, 1.19], segments: 16 },
     { id: 'washed', kind: 'pebble', x: 1.5, z: 3, size: [.21, .1, .17], transport: 1 }
   ],
-  cliff: { form: 'wall', cut: false }
+  cliff: { profile: 'game', form: 'wall', cut: false }
 }
 const result = compile({ ...plan, lod: 'near' })
 const { cells, objects, metrics } = result
@@ -37,7 +39,7 @@ All coordinates use local metres with Y up. Paths and polygons use [x, z]. Sizes
 - `piece(options)` returns centered positions and indices. Available kinds are `field`, `slab`, `boulder`, `talus`, `pebble`, `chip`, `menhir` and `capstone`. Age, weathering and transport range from 0 to 1. Set `toolMarks: true` for small strike marks.
 - Set `segments` to a multiple of eight between 8 and 64 for a close-up stone. Six welded charts sample intersections of sloped joint planes. At the three tiers a chart uses `segments`, `segments / 2` or `segments / 4` divisions per edge, giving 12 times the squared division count in triangles per stone. Use this selectively for large, visible pieces.
 - `outcrop({ rock, seed, lod, cut, form })` returns connected bedrock, a crest landmark, metric lattice spacing, bounds and a topology audit. A vertical cut retains the positive-Z half at z = 0. Bedding continues across that face. All rock types support `wall`. Red sandstone also offers `shelf` and `pillar`. The reference wall is roughly 12 m wide.
-- A positive `cliff.targetTriangles` requests an extra reduction pass that protects the summit, cut plane and exposed fracture. This can take several seconds on a dense wall. Use a worker or precompute offline. The simplifier can exceed the requested budget to preserve topology. Zero disables optional reduction. The uncut mid tier defaults to a 63,000 triangle wall budget.
+- A positive `cliff.targetTriangles` requests a reduction pass. The default `quadric` mode selects existing vertices, checks local connectivity and face orientation, and protects the summit, cut plane and both sides of the break. Set `reduction: 'midpoint'` for the earlier reducer. A budget can be exceeded to preserve topology. Zero disables reduction. The library defaults to `profile: 'full'` with a 63,000 triangle target for an uncut mid-tier wall.
 - Supply `source: [x,y,z]` on a loose piece to preserve the original geological coordinates during placement. The source locates its centre before movement. Local `roll` around X precedes `tilt` around Z, followed by `yaw` in XZ and translation. Menhirs receive a quarter turn from their original horizontal orientation. The piece is generated separately from the wall. A source location does not subtract a matching volume from the wall.
 - `finish(shape, rock)` adds linear RGB colors, unit normals and material identity. `compile` combines these arrays into one indexed buffer per occupied XZ cell and rock type. By default the entire plan occupies one cell. Set `cellSize` in metres to subdivide. Cell membership follows the piece center.
 - `ranges` records each part's first index, index count, first vertex and vertex count. Positions, normals and colors are Float32 arrays. Indices use Uint16 or Uint32 according to the batch size. The byte count covers all returned mesh buffers and excludes object metadata, scratch space, textures and GPU overhead.
@@ -64,6 +66,36 @@ const placed = compile({ cliff, lod: 'mid', occlusion: { groundY: 0 } })
 `cliff.detach` carves one bedding-aligned block from the same scalar field as the outcrop. The size describes the cutting volume in metres. The actual outline follows the existing rock face and joints. Choose a volume crossing a free face, thick enough to resolve at the coarsest tier. A cut that misses the rock or is completely enclosed raises a range error.
 
 `outcrop` returns the wall and `detached` in the same source frame. Vertex `seam[i]` on the slab matches `wallSeam[i]` on the wall. The two sides of the break have opposite winding. `compile` instead places the slab before other loose pieces so they can rest on it. It keeps original positions in `rockPositions` and marks fresh faces in the optional exposure channel. The demo's section slider translates the cut slice along Z for inspection without regenerating the mesh. Use `?view=cut&pull=0` for the refitted view.
+
+## Closed rock and game rendering
+
+The rock is a hollow triangle shell enclosing a volume. It has no internal grid after extraction. **Section** shows the newly exposed face at z = 0. Use ⇄ to inspect the opposite side. The cut closes the section for volume queries and contact tests. A freestanding rock can be viewed from behind.
+
+An opaque bank can hide much of the shell. Keep the original buffers for collision, contact queries and growth, then derive a shorter index list for drawing.
+
+```js
+import { visibleIndices } from 'geolojs'
+import { mesh } from 'geolojs/three'
+
+const draw = visibleIndices(cell, terrain, { clearance: .015 })
+const rock = mesh({ ...cell, ...draw }, material)
+```
+
+The filter compares each candidate against the actual triangulated elevation grid. It keeps crossings, uncertain faces and geometry outside the finite grid. Draw ranges retain the original vertex IDs. Use the original index ranges for growth and all topology checks. Recompute the draw list when the terrain changes. Use this optimization only where the host actually draws the matching opaque ground.
+
+Use `outcrop({ profile: 'game', form: 'wall', seed: 42, lod: 'mid' })` or set `cliff.profile` on a plan. All game tiers start from the same sampling lattice. The reducer pins the rim of the break and replays internal contractions on the loose slab. Vertices on the section plane can collapse within that plane. The detached section reserves extra triangles around the two rims at distance. A shelf or pillar targets 6,912 / 2,688 / 896 triangles.
+
+The default sandstone creek at seed 42 uses one rock draw per tier. The wall is part of each rock total. The section is a separate view.
+
+| Tier | Closed wall | All closed rocks | Rocks drawn above terrain | Section with slab |
+| --- | ---: | ---: | ---: | ---: |
+| Near | 12,288 | 28,886 | 25,699 | 13,068 |
+| Mid | 4,608 | 12,596 | 11,706 | 5,186 |
+| Far | 1,536 | 4,396 | 4,231 | 2,852 |
+
+These are triangle counts. The demo limits small debris independently of the wall and covers fine aggregate with a metric material. `?closed` includes buried faces. `?closed&dense` disables the reduction pass on the selected lattice. `?profile=full` uses finer sampling for close inspection and targets 76,000 triangles near and 44,000 mid for the uncut creek wall.
+
+The water reflects a coarse bank and the surroundings through a reduced planar view. Ripples follow the stream course and sampled bed depth. The surface omits fine debris from reflections and uses approximate optical absorption. Its phase advances during the camera traverse.
 
 ## Ground and contacts
 
@@ -126,9 +158,13 @@ if (next) {
 
 Use Three's WebGPURenderer with either backend for the node material. Provide caller-owned repeating `map`, `normalMap` and `roughnessMap` for metric triplanar texturing. With the classic WebGLRenderer, use `mesh(cell)` for vertex colors or `addTriplanarProjection` on a MeshStandardMaterial with maps. Optional generated maps are documented in [THIRD_PARTY.md](THIRD_PARTY.md).
 
+For fewer texture reads, pass `normalRoughness` for the base and `erosion: { normalHeight, tile: 1 }` for fine relief. Both linear maps store OpenGL tangent-space normal X and Y in red and green. Blue holds roughness in the first map and height in the second. The example packs these once on load and shares the erosion map across rock types.
+
 The module worker transfers typed arrays. A newer job terminates its predecessor and resolves that request with null. A lower revision cannot displace a newer one. Keep the existing mesh visible until replacement buffers arrive. Check your current world revision again after any asynchronous texture work. Call `jobs.cancel()` on teardown. The host owns all geometry and material disposal.
 
 `weatherTexture(size, seed)` creates a repeatable, caller-owned data texture for sediment, pores, streaks and moss. Water height remains in world space even when a slab carries its original bedding coordinates. For a separate surface scan pass `erosion: { heightMap, normalMap, tile: 1, stochastic: true }`. Both maps use linear data and repeat wrapping. The stochastic option blends three offset samples on each projection to suppress repetition. Use `debug` with `accessibility`, `moisture`, `moss`, `lichen`, `grain` or `roughness` to inspect a channel. These names also work with the demo query parameter `?debug=...`.
+
+`laminaData(size, seed)` generates a periodic record of truncated cross-bedding in a renderer-free linear RGBA buffer. The channels carry light grains, iron, relief and vertical slope. Pass `laminae: laminaTexture()` and `formation: 'wall'`, `'shelf'` or `'pillar'` to the node material. Use `faceScan: true` only with the optional Rock Face diffuse map at `tile: 2.38`. The demo uses one normal and one height sample per projection for fine erosion. Add `?stochastic` to compare the costlier offset blend.
 
 `bakeOcclusion(cell, options)` can also be run separately on indexed geometry with normals. It approximates local sky visibility with deterministic directional depth maps, up to 64 directions and a maximum resolution of 512. The optional ground plane is horizontal. The bake only sees geometry supplied to it, so a host can merge neighboring cells before baking when continuity across their boundaries matters.
 
@@ -144,10 +180,21 @@ One local run of the measured slope on Node.js 24.14.0 gave the following result
 
 | Tier | CPU median | Triangles | Buffer bytes | Rock draws | Radial p95 vs near |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Near | 55.43 ms | 23,360 | 565,896 | 1 | — |
-| Mid | 17.11 ms | 8,030 | 197,976 | 1 | 0.221 cm |
-| Far | 9.63 ms | 3,066 | 78,840 | 1 | 0.469 cm |
+| Near | 48.20 ms | 23,360 | 565,896 | 1 | — |
+| Mid | 19.13 ms | 8,030 | 197,976 | 1 | 0.221 cm |
+| Far | 10.27 ms | 3,066 | 78,840 | 1 | 0.469 cm |
 
-The field-edge numbers exclude terrain, vegetation, lighting passes and the river scene. The benchmark reports median synchronous CPU time over seven measured builds after warm-up and writes `output/feldrain.json`. Browser timings include worker startup and possibly initial texture loading. Two 33-frame camera runs check the field and the wall separately. At both LOD changes they also render the previous level at the identical pose and compare silhouette coverage and symmetric edge distance at 960 × 600. The canvas color conversion pass is measured on the empty scene and excluded from the rock draw count.
+The field-edge numbers exclude terrain, vegetation, lighting passes and the river scene. The benchmark reports median synchronous CPU time over seven measured builds after warm-up and writes `output/feldrain.json`. The time in the demo includes worker startup and may include texture loading.
+
+The browser suite follows 33 camera positions over the field edge, the exposed wall with terrain depth, and the complete freestanding shell. At each LOD transition it also renders the previous level at the same pose. Two unlit masks isolate outline coverage and symmetric edge distance at 960 × 600. A separate comparison uses the shaded pixels. Rock draw counts exclude terrain and the canvas color conversion pass.
+
+Run `npm run benchmark:creek` after a production build. Add `-- --gpu` for WebGPU, or compare builds with `npm run benchmark:creek -- ../previous-build .`. Both directories need a built `dist`. Comparisons alternate the two builds over four 31-frame passes at 1280 × 720. The timing includes CPU submission, rendering, color conversion and a synchronous one-pixel readback. Geometry counts include the reflection pass and exclude the static shadow map update.
+
+One local Chromium comparison used the default surroundings of each version and the same camera path. The figures include the change of scenery. Use `--woodland` to keep the forest in both versions.
+
+| Default creek | Rock triangles | Submitted triangles | Draws | WebGL 2 median | WebGPU median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v0.2 woodland | 347,484 | 1,129,603 | 18 | 6.1 ms | 5.2 ms |
+| v0.3 graybox | 25,699 | 42,953 | 10 | 2.6 ms | 3.8 ms |
 
 [MIT](LICENSE) · Max Liebscher

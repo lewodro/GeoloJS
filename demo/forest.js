@@ -119,7 +119,7 @@ export function woodland(seed,height,river,trail,result) {
     for(let j=0;j<=steps;j++) {
       const t=j/steps
       const x=origin.x+dx*length*t,z=origin.z+dz*length*t,y=origin.y+lift*t-droop*t*t
-      const color=tint.clone().multiplyScalar(.34+.75*t)
+      const color=tint.clone().multiplyScalar(.43+.83*t)
       buf.vertex(x+dz*width,y,z-dx*width,color,0,t)
       buf.vertex(x-dz*width,y,z+dx*width,color,1,t)
       const a=first+j*2
@@ -178,7 +178,7 @@ export function woodland(seed,height,river,trail,result) {
     const patch=Math.sin(x*3.4+z*2.7)*.34+Math.cos(z*5.9-x*.9)*.26+Math.sin(z*1.62+x*.83)*.21
     if(rand()>.15+patch*.65)continue
     const o=new V(x,y-.023,z),fern=rand()<.49
-    const color=new T.Color().setHSL(.17+.105*rand(),.43+rand()*.32,.085+rand()*.117)
+    const color=new T.Color().setHSL(.176+.088*rand(),.46+rand()*.28,.154+rand()*.116)
     const size=.092+rand()**2*.26
     for(let j=0;j<(fern?6:5);j++) {
       const L=size*(.67+rand()*.58)

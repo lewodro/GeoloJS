@@ -9,7 +9,7 @@ if(!modes.length)modes.push('quick')
 const server=args.includes('--dist')?await (await import('vite')).preview({
   preview:{host:'127.0.0.1',port:0,open:false}
 }):null
-const url=server?'http://127.0.0.1:'+server.httpServer.address().port+'/':(process.env.DEMO_URL||'http://127.0.0.1:8794/')
+const url=server?'http://127.0.0.1:'+server.httpServer.address().port+'/':(process.env.DEMO_URL||'http://127.0.0.1:8796/')
 const browser=await chromium.launch({headless:true,channel:'chromium',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
 try{
   for(const mode of modes)await run(mode)
@@ -27,7 +27,7 @@ async function run(mode){
     if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
   })
   const startView=['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':''
-  await page.goto(url+'?qa&'+(mode==='gpu'?'':'gl')+(mode==='raw'?'&raw':'')+startView)
+  await page.goto(url+'?qa&'+(mode==='gpu'?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
   async function ready(){
     await page.waitForSelector('canvas[data-ready]',{timeout:90000})
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))))
@@ -65,6 +65,13 @@ async function run(mode){
     assert.equal(errors.length,0)
   }
   if(mode==='section') {
+    const side=()=>page.evaluate(()=>study.camera.position.z-study.controls.target.z)
+    const cutSide=await side()
+    await page.click('#turn')
+    assert.ok(Math.abs((await side())+cutSide)<1e-5)
+    await page.click('#turn')
+    assert.ok(Math.abs((await side())-cutSide)<1e-5)
+    assert.equal(await page.locator('canvas').getAttribute('data-hidden'),'0')
     const slider=page.locator('#separation')
     await slider.focus()
     for (const [key,label,distance] of [['Home','refitted',0],['End','separated',2.6]]) {
@@ -197,12 +204,13 @@ async function run(mode){
       await (await import('node:fs/promises')).writeFile(dir+'/seed-'+seed+'.jpg',Buffer.from(sheet.split(',')[1],'base64'))
     }
     assert.equal(errors.length,0)
-  } else if(mode==='motion'||mode==='outcrop-motion') {
+  } else if(['motion','outcrop-motion','closed-motion'].includes(mode)) {
     if(mode==='motion')await page.click('[data-view=field]')
     await ready()
     const report=await page.evaluate(async wall=>{
       const {T,scene,camera,renderer,state,build}=study
       const variants=[]
+      const matte=new T.MeshBasicMaterial({color:0xffffff})
       for(const lod of ['near','mid','far']) {
         if(state.lod!==lod){
           state.lod=lod
@@ -253,6 +261,17 @@ async function run(mode){
       renderer.render(test,camera)
       const {drawCalls:postDraws,triangles:postTriangles}=renderer.info.render
       if(postDraws>1||postTriangles>1)throw Error('Unexpected non-rock work on the empty scene')
+      // Draw-only culling assumes the actual terrain is in the depth buffer.
+      // Otherwise the test compares two different sets of buried triangles.
+      // The closed-motion pass also checks the entire shell in isolation.
+      let ground=null,groundTriangles=0
+      if(wall&&!new URLSearchParams(location.search).has('closed')) {
+        const grid=scene.children.at(-1).children.find(m=>m.geometry?.attributes.trailDistance)
+        ground=new T.Mesh(grid.geometry,new T.MeshBasicMaterial({color:0}))
+        groundTriangles=ground.geometry.index.count/3
+        ground.renderOrder=-1
+        test.add(ground)
+      }
       let total=0,frames=0
       for(let j=0;j<=32;j++) {
         const d=wall?9+2.7*j:6+1.23*j
@@ -264,41 +283,57 @@ async function run(mode){
           camera.lookAt(-5,.6,-6)
         }
         const pick=j<10?0:j<22?1:2
-        function frame(k) {
+        function frame(k,silhouette=false) {
+          const shaded=variants[k].material
+          if(silhouette)variants[k].material=matte
           test.add(variants[k])
           renderer.info.reset()
           const t=performance.now()
           renderer.render(test,camera)
           const stats=renderer.info.render
           const expected=Math.min(variants[k].geometry.index.count,variants[k].geometry.drawRange.count)/3
-          if(stats.drawCalls-postDraws!==1||stats.triangles-postTriangles!==expected)
+          if(stats.drawCalls-postDraws-Number(!!ground)!==1||stats.triangles-postTriangles-groundTriangles!==expected)
             throw Error('Expected one rock draw and '+expected+' triangles, received '+JSON.stringify(stats))
-          frames++
-          total+=performance.now()-t
+          if(!silhouette) {
+            frames++
+            total+=performance.now()-t
+          }
           ctx.drawImage(renderer.domElement,0,0,960,600)
           test.remove(variants[k])
+          variants[k].material=shaded
           return ctx.getImageData(0,0,960,600).data
         }
         const pixels=frame(pick)
         if(j===10||j===22) {
           const prior=frame(pick-1)
+          // A dark fissure can have the same red value as the background.
+          // Use two unlit masks for position and retain the actual material
+          // renders for the independent shading comparison.
+          const currentMask=frame(pick,true),priorMask=frame(pick-1,true)
           let diff=0,silhouette=0,covered=0
           for(let k=0;k<pixels.length;k+=4) {
-            if(pixels[k]>4||prior[k]>4)covered++
-            if((pixels[k]>4)!==(prior[k]>4))silhouette++
+            if(currentMask[k]>4||priorMask[k]>4)covered++
+            if((currentMask[k]>4)!==(priorMask[k]>4))silhouette++
             diff+=Math.abs(pixels[k]-prior[k])
           }
-          samples.push({distance:d,covered,edgeChange:silhouette/covered,edgeP95px:boundaryDelta(pixels,prior),meanRedDelta:diff/covered})
+          samples.push({distance:d,covered,edgeChange:silhouette/covered,edgeP95px:boundaryDelta(currentMask,priorMask),meanRedDelta:diff/covered})
         }
         await new Promise(resolve=>requestAnimationFrame(resolve))
       }
       variants.forEach(m=>m.geometry.dispose())
+      matte.dispose()
+      ground?.material.dispose()
       study.reset()
-      return {samples,cpuSubmissionMs:total/frames,frames,postDraws,postTriangles}
-    },mode==='outcrop-motion')
+      return {samples,cpuSubmissionMs:total/frames,frames,postDraws,postTriangles,groundTriangles}
+    },mode!=='motion')
     console.log(report)
     assert.equal(report.frames,35)
-    for(const s of report.samples){assert.ok(s.covered>500);assert.ok(s.edgeChange<.05);assert.ok(s.edgeP95px<=2)}
+    for(const s of report.samples) {
+      assert.ok(s.covered>500)
+      assert.ok(s.edgeChange<.05)
+      assert.ok(s.edgeP95px<=2)
+      assert.ok(s.meanRedDelta<18)
+    }
     await page.waitForTimeout(300)
     const count=await page.locator('canvas').getAttribute('data-frames')
     await page.waitForTimeout(450)
@@ -315,6 +350,19 @@ async function run(mode){
   } else if(mode==='quick'||mode==='raw') {
     assert.equal(errors.length,0)
   } else {
+    const rockCount=async()=>Number(await page.locator('canvas').getAttribute('data-rock-triangles'))
+    const game=await rockCount()
+    assert.ok(game<30000)
+    await page.selectOption('#environment','woodland')
+    await shot('woodland')
+    assert.equal(await rockCount(),game,'surroundings must not change the stone budget')
+    await page.selectOption('#profile','full')
+    await shot('full')
+    assert.ok(await rockCount()>game)
+    await page.selectOption('#environment','graybox')
+    await page.selectOption('#profile','game')
+    await ready()
+    assert.equal(await rockCount(),game)
     for(const view of ['cut','stones','field']) {
       await page.click('[data-view='+view+']')
       await shot(view)

@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {attribute,cameraViewMatrix,float,mix,normalWorldGeometry,positionWorld,smoothstep,texture,vec2,vec3} from 'three/tsl'
+import {attribute,cameraViewMatrix,float,mix,normalWorldGeometry,positionWorld,smoothstep,texture,vec2,vec3,dFdx,dFdy} from 'three/tsl'
 import {gravelMaps,gravelCoverage} from '../src/three.js'
 import {RefinementWorker} from '../src/client.js'
 
@@ -69,7 +69,7 @@ function grainShadows(objects) {
   return t
 }
 
-export function substrate(plan,view,result,weather,aggregate) {
+export function substrate(plan,view,result,weather,aggregate,stage=false) {
   const wild=view==='outcrop',field=view==='field'
   const span=wild?20:field?50:view==='cut'?16:10
   const shade=contactMap(result.objects,span)
@@ -85,7 +85,18 @@ export function substrate(plan,view,result,weather,aggregate) {
     color=color.mul(value.mul(1.35).add(.335))
     const loam=smoothstep(.35,.76,grain.r.mul(.36).add(broad.g.mul(.38)).add(grit.g.mul(.26)))
     color=color.mul(mix(vec3(.71,.75,.66),vec3(1.47,1.29,1.18),loam))
-    const relief=vec3(grain.g.sub(.5),0,grit.r.sub(.5)).mul(.46)
+    if(stage) {
+      // Hairline metre marks disappear before the pattern aliases.
+      const grid=p.xz
+      const w=dFdx(grid).abs().add(dFdy(grid).abs()).max(.0001)
+      const dist=grid.add(.5).fract().sub(.5).abs()
+      const stroke=smoothstep(w.mul(.28),w.mul(1.02),dist).oneMinus()
+        .mul(smoothstep(.011,.079,w).oneMinus())
+      const tick=stroke.x.max(stroke.y).mul(.052).add(stroke.x.mul(stroke.y).mul(.11))
+      const tone=value.sub(.5).mul(.11).add(.95)
+      color=vec3(.195,.229,.253).mul(tone).mul(tick.add(1))
+    }
+    const relief=vec3(grain.g.sub(.5),0,grit.r.sub(.5)).mul(stage?.053:.46)
     mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(relief).normalize())
     if(field) {
       const stubble=texture(weather,p.xz.mul(3.21).add(.21))
@@ -99,14 +110,14 @@ export function substrate(plan,view,result,weather,aggregate) {
       const distance=attribute('trailDistance','float')
       const {map,normalMap}=aggregate
       const edge=distance.add(broad.g.sub(.5).mul(.32)).add(grain.r.sub(.5).mul(.29)).add(sand.sub(.5).mul(.18))
-      const path=smoothstep(.35,.8,edge).oneMinus()
+      const path=stage?smoothstep(.48,.74,edge).oneMinus():smoothstep(.35,.8,edge).oneMinus()
       const uv=p.xz.div(map.userData.metresPerTile).add(broad.rg.sub(.5).mul(.037))
       const coarse=texture(map,uv).rgb
       const slopes=texture(normalMap,uv).xy.mul(2).sub(1)
       const grit=coarse.mul(vec3(.59,.62,.65)).mul(value.mul(.92).add(.61))
-      color=mix(color,grit,path)
+      color=mix(color,grit,path.mul(stage?.84:1))
       const shore=smoothstep(-.21,.042,p.y.add(broad.r.sub(.5).mul(.125))).oneMinus()
-      color=mix(color,grit.mul(.53),shore.mul(.85))
+      color=mix(color,grit.mul(.53),shore.mul(stage?.67:.85))
       const bed=path.max(shore).add(grain.r.sub(.5).mul(.35)).clamp(0,1)
       const detail=vec3(slopes.x,0,slopes.y).mul(bed).mul(.94)
       mat.normalNode=cameraViewMatrix.transformDirection(normalWorldGeometry.add(relief).add(detail).normalize())

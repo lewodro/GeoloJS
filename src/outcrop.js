@@ -1,6 +1,7 @@
 import { stream } from './geology.js';
 import {makeBanks} from './banks.js'
 import {reduceWall} from './reduction.js'
+import {decimate} from './decimate.js'
 import {breakField,fracturePartition} from './detach.js'
 import {
   auditMesh,
@@ -214,7 +215,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
     })
     if(!seam.length||seam.length===remap.size)throw RangeError('Fracture must intersect an exposed face')
     const p=Float32Array.from(vertices)
-    detached={positions:p,indices,seam:Uint32Array.from(seam),wallSeam:Uint32Array.from(wallSeam),bounds:boundsOf(p),audit:auditMesh(p,indices)}
+    detached={positions:p,indices,seam:Uint32Array.from(seam),wallSeam:Uint32Array.from(wallSeam),bounds:boundsOf(p)}
   }
   return {
     positions,
@@ -287,14 +288,67 @@ function registerCrest(p,[x,y,z],cut) {
   p[k]=x;p[k+1]=y;p[k+2]=z
 }
 
-export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = false, form='wall', targetTriangles,detach } = {}) {
+// Pin the outline of the exposed fracture. A vertex inside the patch
+// has only shared faces, so its collapse is valid on the opposite side
+// with the reverse winding. The whole rim remains at source coordinates.
+function breakRim(mesh) {
+  const {indices:i,detached:slab}=mesh
+  const zone=new Uint8Array(mesh.positions.length/3)
+  for(const id of slab.wallSeam)zone[id]=1
+  const border=new Set()
+  for(let k=0;k<i.length;k+=3) {
+    const n=zone[i[k]]+zone[i[k+1]]+zone[i[k+2]]
+    if(n===0||n===3)continue
+    for(let j=k;j<k+3;j++)if(zone[i[j]])border.add(i[j])
+  }
+  return Uint32Array.from(border)
+}
+
+function refitPatch(slab,wall,target,cut) {
+  const {positions:p,indices:i,seam,wallSeam}=slab
+  const mapped=new Int32Array(p.length/3).fill(-1)
+  const used=new Map(),vertices=[],faces=[]
+  const left=[],right=[]
+  for(let k=0;k<seam.length;k++){
+    const v=wall.remap[wallSeam[k]]
+    if(v<0)return null
+    if(!used.has(v)){
+      const id=vertices.length/3
+      used.set(v,id)
+      left.push(id);right.push(v)
+      vertices.push(wall.positions[3*v],wall.positions[3*v+1],wall.positions[3*v+2])
+    }
+    mapped[seam[k]]=used.get(v)
+  }
+  for(let j=0;j<mapped.length;j++)if(mapped[j]===-1){
+    mapped[j]=vertices.length/3
+    vertices.push(p[3*j],p[3*j+1],p[3*j+2])
+  }
+  for(let k=0;k<i.length;k+=3){
+    const a=mapped[i[k]],b=mapped[i[k+1]],c=mapped[i[k+2]]
+    if(a!==b&&a!==c&&b!==c)faces.push(a,b,c)
+  }
+  const locked=Uint32Array.from(left)
+  const fall=decimate(Float32Array.from(vertices),Uint32Array.from(faces),target,{locked,sparse:true,cut})
+  const audit=auditMesh(fall.positions,fall.indices)
+  if(audit.boundaryEdges||audit.windingConflicts||audit.degenerateTriangles||audit.signedVolume<=0)return null
+  return {positions:fall.positions,indices:fall.indices,bounds:boundsOf(fall.positions),audit,
+    seam:locked.map(v=>fall.remap[v]),wallSeam:Uint32Array.from(right)}
+}
+
+export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = false, form='wall', targetTriangles,detach,reduction='quadric',profile='full' } = {}) {
   if(targetTriangles!==undefined&&(!Number.isSafeInteger(targetTriangles)||targetTriangles<0))throw RangeError('Invalid triangle target')
+  if(reduction!=='quadric'&&reduction!=='midpoint')throw RangeError('Unknown reduction method')
+  if(profile!=='full'&&profile!=='game')throw RangeError('Unknown outcrop profile')
   if (!['sandstone','granite','limestone'].includes(rock)) throw new RangeError(`Unsupported outcrop rock: ${rock}`);
   if (!Object.hasOwn(LODS, lod)) throw new RangeError(`Unsupported outcrop LOD: ${lod}`);
   if(form!=='wall'&&(rock!=='sandstone'||!['shelf','pillar'].includes(form)))throw RangeError('Unsupported outcrop form for '+rock)
   const normalizedSeed = Number.isFinite(Number(seed)) ? Math.trunc(Number(seed)) : 42;
   const tier = LODS[lod];
-  const cell=tier.cell*(form==='shelf'?.64:form==='pillar'?.75:1)
+  const game=profile==='game'
+  // Reuse a single physical sampling lattice across game tiers. Only the
+  // reduction budget changes when the camera moves.
+  const cell=(game?.158:tier.cell)*(form==='shelf'?.64:form==='pillar'?.75:1)
   const noise = createRockNoise(normalizedSeed * 977 + 13);
   const field = createOutcropField(rock, normalizedSeed, cut === true, noise,form);
   const isCut = cut === true;
@@ -308,22 +362,43 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
     grid.originX+=shift*cell
     grid.originY-=shift*cell*.59
     mesh=extract(field,grid,isCut?0:tier.smoothIterations,peak,isCut,release)
-    const a=mesh.audit=auditMesh(mesh.positions,mesh.indices)
+    // Both audits refer to their own final, compact Float32 vertex domain.
+    // Keep metadata attached to each body even when one side is simplified.
+    mesh.audit=auditMesh(mesh.positions,mesh.indices)
+    const slab=mesh.detached
+    if(slab)slab.audit=auditMesh(slab.positions,slab.indices)
     const valid=q=>!q.boundaryEdges&&!q.degenerateTriangles&&!q.windingConflicts&&q.signedVolume>0
-    if(valid(a)&&(!mesh.detached||valid(mesh.detached.audit)))break
+    if(valid(mesh.audit)&&(!slab||valid(slab.audit)))break
     mesh=null
   }
   if(!mesh)throw new Error('Outcrop topology audit failed for '+rock+' seed '+normalizedSeed+' '+lod)
-  targetTriangles??=isCut?0:tier.targetTriangles
+  const level=lod==='near'?0:lod==='mid'?1:2
+  // A cut with a removable slab has two rims. Reserve room for both at
+  // distance so their fixed vertices cannot crowd out the cliff outline.
+  const limits=form==='wall'?[12288,4608,isCut&&detach?2304:1536]:[6912,2688,896]
+  targetTriangles??=game?limits[level]:isCut?0:tier.targetTriangles
   // Apply the budget after the common crest
   // and section are fixed. A failed candidate leaves the audited mesh intact.
   if(targetTriangles>0&&mesh.audit.triangles>targetTriangles) {
-    const reduced=reduceWall(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,locked:mesh.detached?.bounds})
+    const paired=game&&mesh.detached&&reduction==='quadric'
+    const reduced=reduction==='quadric'?
+      decimate(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,sparse:game,locked:paired?breakRim(mesh):mesh.detached?.wallSeam}):
+      reduceWall(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,locked:mesh.detached?.bounds})
     if(reduced.indices.length<mesh.indices.length) {
       const audit=auditMesh(reduced.positions,reduced.indices)
       if(!audit.boundaryEdges&&!audit.degenerateTriangles&&!audit.windingConflicts&&audit.signedVolume>0) {
         const slab=mesh.detached
-        if(slab) {
+        let accept=true
+        if(paired){
+          const fitted=refitPatch(slab,reduced,[780,420,210][level],isCut)
+          if(fitted)mesh.detached=fitted
+          else accept=false
+        }else if(slab&&reduced.remap) {
+          slab.wallSeam=slab.wallSeam.map(id=>{
+            if(reduced.remap[id]<0)throw Error('Missing fracture vertex after reduction')
+            return reduced.remap[id]
+          })
+        }else if(slab) {
           // Locked vertices keep their exact positions but compaction
           // changes the index domain. Refresh the pair correspondence.
           const paired=new Map(),p=reduced.positions
@@ -338,7 +413,7 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
             return paired.get(key)
           })
         }
-        mesh={...mesh,...reduced,audit,reductionAccepted:true}
+        if(accept)mesh={...mesh,positions:reduced.positions,indices:reduced.indices,audit,reductionAccepted:true}
       }
     }
   }
@@ -349,7 +424,7 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
     seed: normalizedSeed,
     lod,
     cut: isCut,
-    form,cellSize:cell,
+    form,profile,cellSize:cell,
     bounds: boundsOf(mesh.positions),
     triangles: mesh.indices.length / 3
   };

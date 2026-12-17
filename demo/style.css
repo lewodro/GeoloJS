@@ -6,6 +6,9 @@ canvas:active{cursor:grabbing}
 header,footer,main{position:fixed;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 3vw;pointer-events:none}
 header{top:0;height:68px;background:linear-gradient(#09110fb0,transparent);text-shadow:0 1px 5px #0008}
 header>*,footer>*,#camera{pointer-events:auto}
+.links{display:flex;align-items:center;gap:15px}
+#environment{border:1px solid #fff3;background:var(--paper);border-radius:8px;padding:8px}
+@media(max-width:480px){.links{gap:9px}#environment{padding:5px;font-size:12px}}
 .brand,nav,.controls,#palette,#camera{display:flex;align-items:center;gap:6px}
 .brand{font-size:23px;letter-spacing:-1.3px;font-weight:700;gap:10px}
 svg{color:#ffb882}
@@ -16,7 +19,8 @@ button,select{padding:11px 15px;border-radius:6px;white-space:nowrap}
 button:hover,a:hover,select:hover{background:#a8856322}
 button[aria-pressed=true]{background:var(--ink);color:#19211b}
 main{top:90px;align-items:start}
-#title{color:white;filter:drop-shadow(0 1px 5px #14281e66)}
+#title{color:white;filter:drop-shadow(0 1px 5px #0f190dea);text-shadow:0 2px 6px #080f0bc2}
+#title:before{content:"";position:absolute;inset:-80px -100px -65px -10vw;background:radial-gradient(ellipse at 30% 45%,#07140db0,transparent 71%);z-index:-1}
 #refit:not([hidden]){display:inline-flex;align-items:center;gap:8px;pointer-events:auto;font:600 12px/1.2 "Segoe UI",sans-serif;background:var(--paper);border:1px solid #fff3;border-radius:8px;margin-top:12px;padding:8px 11px}
 #separation{accent-color:#ffb882;cursor:pointer;width:114px}
 h1,p{margin:0}
@@ -47,4 +51,6 @@ body.clean header,body.clean footer,body.clean main{display:none}
 @media(max-width:430px){#stats{max-width:141px;font-size:8px}.controls{gap:3px}#palette{gap:1px}#palette i{width:14px;height:14px}}
 @media(max-width:375px){#stats{font-size:8px;max-width:98px}.controls>*{padding-inline:4px}#palette button{padding-inline:3px}}
 @media(max-width:355px){#stats{display:none}.controls{width:100%;justify-content:space-between}}
+@media(max-width:500px){footer{justify-content:center}.controls{justify-content:space-between;width:100%}#stats{display:block;width:100%;max-width:none;white-space:normal;text-align:center;font-size:10px}}
+@media(min-width:885px) and (max-width:1020px){#stats{font-size:9px}#palette button{padding-inline:7px}.controls>*{padding-inline:6px}}
 @media(max-height:500px){#title{display:none}main{justify-content:end;top:75px}header,footer{flex-wrap:nowrap}nav,#palette{width:auto;order:0}header a,#stats{display:none}}

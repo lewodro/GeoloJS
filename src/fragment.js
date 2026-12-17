@@ -51,7 +51,7 @@ function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
   const lean=(r()-.5)*.49,taper=standing?.24+r()*.13:(r()-.5)*.27
   const soft=clamp(.056+weathering*.31+age*.12+transport*.44+(granite?.14:0),.04,.98)
   const broken=kind==='chip'||kind==='talus'
-  const bevel=broken||slab?.013+soft*.051:.035+soft*.17
+  const bevel=broken||slab?.011+soft*.048:.026+soft*.157
   const roll=(r()-.5)*.26,pitch=(r()-.5)*.24
   const planes=[]
   for(const a of [-1,1]) {
@@ -82,6 +82,14 @@ function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
   const phase=f()*4,weatherScale=(1-.81*transport)*(washed?.22:1)
   const round=washed?.92:clamp(.48*transport+soft*(boulder?.84:broken?.035:.21)+(granite?.12:0),0,.87)
   const strokes=Array.from({length:6},(_,k)=>[k*.246-.63+.058*tools(),.33+tools()*.31,.07+tools()*.046])
+  const scar=stream(seed,id,'spalls')
+  // Two to six lenticular spalls on partly exposed arrises. Work on
+  // radii so that a notch cannot make a second surface or an open edge.
+  const scars=Array.from({length:slab?6:broken?4:2},(_,j)=>({
+    axis:scar()<.48,sign:scar()<.5?-1:1,center:scar()*1.69-.845,
+    level:(j%2?1:-1)*(.51+scar()*.41),width:.22+.51*scar(),
+    height:(slab?.32:.23)+.4*scar(),slope:(scar()-.5)*.81,cut:.061+.17*scar()
+  }))
   return ([x,y,z])=>{
     const u=c*x+s*z,w=-s*x+c*z
     let m=-4
@@ -98,6 +106,16 @@ function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
       const h=vertical+.066*X-.083*Z+rough*.06
       const groove=Math.max(0,1-Math.abs(Math.sin(5.2*h+phase))*3.5)
       retreat+=sides*groove*(.018+soft*.067)*(.97+rough)*(slab?.54:1)
+      const softBed=1-Math.abs(h+.084*Math.sin(1.74*X+.83*Z)+.13*fracture-.34*side)*5.91
+      retreat+=Math.max(0,softBed)*(.048+.084*soft)*sides
+    }
+    if(!washed&&!standing)for(const loss of scars){
+      const along=(loss.axis?X:Z)-loss.center
+      const across=(loss.axis?Z:X)*loss.sign
+      if(across<.34||Math.abs(along)>loss.width)continue
+      const t=Y-loss.level+loss.slope*along+.114*rough
+      const amount=1-Math.abs(t)/loss.height-square(along/loss.width)
+      if(amount>0)retreat+=loss.cut*amount*clamp((across-.34)*2.65,0,1)*(1-.55*soft)
     }
     if(slab) {
       // The arris spalls intermittently along the joint. A short lower
@@ -105,7 +123,7 @@ function fracture({kind,seed,id,rock,weathering,age,transport,toolMarks}) {
       const chip=Math.max(0,1-Math.abs(Y+.15+.13*X+rough*.25)*3.6)
       const patch=Math.max(0,noise.fbm3(4*X,Y*.71,3.8*Z,2)+.32)
       const loss=Math.max(0,1-square((side*X-.54)/.41)-square((Y-.74)/.67)-square((Z-.54)/.63))
-      retreat+=sides*((granite?.024:.071)*chip*patch+.014*fracture+.104*loss)
+      retreat+=sides*((granite?.024:.088)*chip*patch+.026*fracture+.176*loss)
     }
     if(karst)retreat+=Math.max(0,.35-noise.worley3(3*X,4*Y,3*Z).f1)*.27
     if(toolMarks&&Z>.36) {

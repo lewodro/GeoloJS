@@ -1,6 +1,7 @@
 import {MeshStandardNodeMaterial,DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three/webgpu'
 import {vec2,vec3,vec4,texture,positionWorld,normalWorldGeometry,cameraPosition,cameraViewMatrix,attribute,mix,smoothstep,float,dFdx,dFdy} from 'three/tsl'
 import {lithologies} from './geology.js'
+import {spallBeds} from './gohrisch.js'
 import {weatherData} from './weather.js'
 import {laminaData} from './laminae.js'
 import {sandstonePores} from './sandstone-pores.js'
@@ -99,13 +100,19 @@ export function stoneMaterial(rock,{
   }
   const visibility=occlusion?attribute('visibility','float'):float(1)
   const age=occlusion?attribute('rockExposure','float'):float(1)
+  // Gohrisch reads its finish from the form itself: bed tops, the roofs
+  // of overhanging beds, and openness with the sky-facing term divided out.
+  const up=stoneNormal.y
+  const roof=elbe?smoothstep(.08,.6,up.negate()):null
+  const tread=elbe?smoothstep(.34,.86,up):null
+  const open=!elbe?null:occlusion?visibility.div(n.y.mul(.5).add(.5).max(.15)).min(1):float(.72)
   // Only tangent X and Y enter the perturbation. With packed maps the
   // third channel carries the scalar at the same UV and mip level.
   const normalSamples=normalRoughness||normalMap?sample(normalRoughness??normalMap):null
   const roughness=normalRoughness?blend(...normalSamples).b:roughnessMap?blend(...sample(roughnessMap)).g:null
   let rough=roughness?roughness.mul(.4).add(.53):float(.86)
   let wet=float(0),matte=float(0),crust=float(0),variation=float(.5),bump=vec3(0)
-  let exposed=float(0),poresNormal=vec3(0),freshRim=float(0),pocket=float(0)
+  let exposed=float(0),poresNormal=vec3(0),freshRim=float(0),pocket=float(0),scarred=float(0)
   let fissure=float(0),seep=float(0)
   if(joints&&rock!=='granite') {
     const trace=attribute('jointTrace','vec2')
@@ -118,9 +125,20 @@ export function stoneMaterial(rock,{
     const coverage=smoothstep(radius.sub(pixel.mul(.53)),edge,offset.abs()).oneMinus()
     fissure=coverage.mul(trace.y).mul(radius.mul(2).div(pixel).min(1)).mul(age.mul(.64).add(.36))
     seep=smoothstep(.011,.102,offset.abs()).oneMinus().mul(trace.y).mul(age)
-    const margin=smoothstep(.003,.012,offset.abs()).mul(smoothstep(.012,.036,offset.abs()).oneMinus()).mul(trace.y)
-    color=color.mul(vec3(.33,.51,.64).mul(margin).add(1))
-    color=color.mul(fissure.mul(-.94).add(1)).mul(seep.mul(-.49).add(1))
+    if(elbe) {
+      // Iron hydroxide soaks a few centimetres into the joint walls. The
+      // lining narrows and fades with the aperture towards the joint tip.
+      // The crack itself is a broken brown shadow, not an inked line.
+      const reach=trace.y.mul(.105).add(.02).mul(etch.mul(.9).add(.55))
+      const lining=smoothstep(reach.mul(.15),reach,offset.abs()).oneMinus()
+        .mul(smoothstep(.07,.6,trace.y)).mul(etch.mul(.9).add(.36).min(1)).mul(age)
+      color=color.mul(mix(vec3(1),vec3(1.33,.85,.56),lining.mul(.62)))
+        .mul(mix(vec3(1),vec3(.66,.55,.47),fissure.mul(etch.mul(1.5).sub(.18).clamp(0,1))))
+    } else {
+      const margin=smoothstep(.003,.012,offset.abs()).mul(smoothstep(.012,.036,offset.abs()).oneMinus()).mul(trace.y)
+      color=color.mul(vec3(.33,.51,.64).mul(margin).add(1))
+      color=color.mul(fissure.mul(-.94).add(1)).mul(seep.mul(-.49).add(1))
+    }
   }
   if(erosion) {
     const repeat=erosion.tile??1
@@ -136,11 +154,15 @@ export function stoneMaterial(rock,{
     if(elbe&&erosion.normalHeight?.userData?.sandstoneRims) {
       freshRim=detail.a
       pocket=pit
+      scarred=smoothstep(.31,.5,depth).oneMinus()
     }
     exposed=age.mul(.56).add(.19).mul(erosion.strength??1)
+    // Granular loss is strongest out of the rain. Open, case-hardened
+    // crust keeps a tighter surface than a recess or the back of a roof.
+    if(elbe)exposed=exposed.mul(open.oneMinus().mul(.8).add(roof.mul(.16)).add(.66).min(1.2))
     const [a,b,c]=samples.map(t=>t.xy.mul(2).sub(1))
     poresNormal=blend(vec3(0,a.y,a.x),vec3(b.x,0,b.y),vec3(c.x,c.y,0))
-    const wear=elbe?depth.sub(.51).mul(1.28).sub(pit.mul(.235)).clamp(-.76,.59):
+    const wear=elbe?depth.sub(.51).mul(1.15).sub(pit.mul(.2)).clamp(-.68,.5):
       depth.sub(.51).mul(.44).sub(pit.mul(.4))
     color=color.mul(wear.mul(exposed).add(1))
   }
@@ -160,8 +182,8 @@ export function stoneMaterial(rock,{
     const runoff=weatherAt(vec2(world.x.add(world.z.mul(.65)).mul(.46),world.y.mul(.048))).r
     const film=runoff.mul(.56).add(large.r.mul(.31)).add(medium.r.mul(.13))
     const streak=smoothstep(.51,.76,film.add(seep.mul(.14))).mul(n.y.abs().oneMinus()).mul(age)
-    color=color.mul(variation.mul(.58).add(.77)).mul(streak.mul(-.36).add(1))
-    color=color.mul(pores.mul(.32).add(1)).mul(spalls.mul(-.175).add(1))
+    color=color.mul(variation.mul(elbe?.42:.58).add(elbe?.82:.77)).mul(streak.mul(elbe?-.2:-.36).add(1))
+    color=color.mul(pores.mul(elbe?.2:.32).add(1)).mul(spalls.mul(elbe?-.1:-.175).add(1))
     if(rock==='sandstone') {
       const strike=p.x.add(p.z.mul(.6))
       const ledge=formation==='shelf'
@@ -216,11 +238,17 @@ export function stoneMaterial(rock,{
       bump=bump.add(vec3(-.085,1,.04).mul(relief).mul(strata).mul(.93))
     }
     if(elbe) {
-      // Grey-black case hardening survives on exposed noses. Breaches
-      // reveal a chalky, more porous interior with small rusty margins.
+      // Grey-black case hardening survives on open, convex crust. Rain
+      // strips bed tops and noses to pale ash and the roofs of overhanging
+      // beds keep a grey film. Iron stays in the joints and the chamber.
       const ledges=formation!=='alcove'
       const mature=age.mul(1.18).clamp(0,1)
-      const cliffFace=smoothstep(.22,.85,stoneNormal.y.abs()).oneMinus()
+      const cliffFace=smoothstep(.22,.85,up.abs()).oneMinus()
+      // Occlusion is baked per vertex. Wide ramps and a grain-scale jitter
+      // keep its masks from tracing the triangles of a coarse mesh.
+      const air=open.add(medium.g.sub(.45).mul(.2))
+      const shelter=smoothstep(.45,.97,air).oneMinus()
+      const nose=smoothstep(.4,1,air).mul(roof.oneMinus())
       const drift=medium.r.sub(.5).mul(.093).add(small.r.sub(.5).mul(.041))
       const h=y.add(drift).add(large.g.sub(.5).mul(.11))
       const throat=ledges?h:h.sub(p.x.mul(.82)).add(p.x.mul(p.x).mul(.119)).sub(1.19)
@@ -228,7 +256,7 @@ export function stoneMaterial(rock,{
       const recess=ledges?smoothstep(.018,.138,h.sub(1.03).abs()).oneMinus()
         .max(smoothstep(.035,.197,h.sub(.598).abs()).oneMinus()):float(0)
       const roughPatch=medium.g.mul(.47).add(small.r.mul(.26)).add(small.g.mul(.27))
-      const breakUp=roughPatch.sub(.5).mul(.43).add(pores.mul(.107)).sub(freshRim.mul(.067))
+      const breakUp=roughPatch.sub(.5).mul(.3).add(pores.mul(.07)).sub(freshRim.mul(.04))
       // The dry left cheek sheds its dark rind in scales. In the
       // sheltered interior iron stains the exposed sand and the breaks
       // in the crust. All masks follow the stone through a rigid move.
@@ -238,59 +266,88 @@ export function stoneMaterial(rock,{
         .mul(smoothstep(.31,.9,h)).mul(smoothstep(2.17,2.88,h).oneMinus())
       const capRock=ledges?float(0):smoothstep(-.46,1.05,p.x.add(drift))
         .mul(smoothstep(1.21,2.95,h)).mul(sheltered.oneMinus())
-      const soot=film.mul(.39).add(large.r.mul(.32)).add(medium.r.mul(.29))
-        .add(seep.mul(.141)).add(channel.mul(ledges?.247:.176)).add(recess.mul(.094))
-        .add(smoothstep(-.73,.02,stoneNormal.y).oneMinus().mul(.086))
-        .sub(cheek.mul(.284)).sub(sheltered.mul(.09)).add(capRock.mul(.242))
-        .add(breakUp).add(ledges?-.009:.019)
-      const skin=smoothstep(.474,.625,soot).mul(mature)
-      const dark=vec3(.187,.211,.251).mul(variation.mul(.54).add(.731))
-      const shell=vec3(.855,.923,.945).mul(medium.r.mul(.38).add(.81))
-      const bare=vec3(1.46,1.36,1.17)
+      // Below the roof of a resistant bed the crust comes away in short
+      // runs. Shelter on a riser finds the place. The bed levels of the
+      // geometry only bias what normals and occlusion find, and a slow
+      // patch field breaks the run into separate lengths of fresh sand.
+      const hung=spallBeds[ledges?'wall':'alcove'].map(b=>smoothstep(b-.34,b-.12,h).mul(smoothstep(b-.03,b+.07,h).oneMinus()))
+        .reduce((a,b)=>a.max(b))
+      const bound=ledges?hung:hung.mul(smoothstep(-.74,-.36,p.x).oneMinus())
+      const lost=smoothstep(.1,.55,shelter.mul(cliffFace).mul(bound.mul(.75).add(.25)))
+        .mul(smoothstep(.43,.58,medium.r.mul(.6).add(large.g.mul(.4)).add(scarred.mul(.07)))).mul(mature)
+      const fresh=lost.mul(scarred.mul(.62).add(.38))
+      const grime=film.mul(.36).add(large.r.mul(.34)).add(medium.r.mul(.3)).sub(.5)
+      const soot=grime.mul(.74).add(breakUp).add(seep.mul(.05))
+        .add(roof.mul(.2)).sub(tread.mul(.17)).sub(nose.mul(.06)).sub(shelter.mul(roof.oneMinus()).mul(.08))
+        .add(channel.mul(ledges?.1:.12)).add(recess.mul(.05))
+        .sub(cheek.mul(.25)).sub(sheltered.mul(.09)).add(capRock.mul(.27)).sub(lost.mul(.2))
+        .add(ledges?.59:.57)
+      const skin=smoothstep(.43,.65,soot).mul(mature)
+      // Roofs keep a neutral grey film. Blue-black belongs to the hardened
+      // shoulder of the tor and to open faces of the wall. Rind that has
+      // thinned without breaking away is a cool mineral grey.
+      const dark=mix(vec3(.34,.325,.315),vec3(.2,.226,.268),ledges?roof.oneMinus().mul(.6).add(.1):capRock.mul(.55).add(.35))
+        .mul(variation.mul(.5).add(.75))
+      const shell=vec3(.61,.67,.77).mul(medium.r.mul(.38).add(.81))
+      const bare=vec3(1.5,1.4,1.22)
       const worn=mix(bare,mix(shell,dark,skin),mature)
-      const bleach=smoothstep(.562,.71,medium.r.mul(.42).add(large.g.mul(.36))
-        .add(small.r.mul(.22)).add(breakUp).add(visibility.mul(.101))
-        .add(ledges?smoothstep(.056,.2,h.sub(1.25).abs()).oneMinus().mul(.18):cheek.mul(.065)))
-        .mul(skin.mul(-.91).add(1)).mul(mature)
+      const wash=nose.mul(ledges?.5:.34).add(tread.mul(.22)).sub(grime.mul(1.7)).add(breakUp.mul(1.1)).sub(roof.mul(.5))
+        .add(ledges?smoothstep(.056,.2,h.sub(1.25).abs()).oneMinus().mul(.1):cheek.mul(.14).sub(capRock.mul(.4))).add(.15)
+      const bleach=smoothstep(.46,.92,wash).mul(skin.mul(-.88).add(1)).mul(mature)
       const rust=smoothstep(.418,.587,medium.g.mul(.78).add(large.r.mul(.22)).add(pores.mul(.14)))
-        .mul(smoothstep(.014,.128,h.sub(.704).abs()).oneMinus().mul(ledges?.66:.03)
-          .max(seep.mul(.78)).max(sheltered.mul(.38))).mul(mature)
+        .mul(smoothstep(.014,.128,h.sub(.704).abs()).oneMinus().mul(ledges?.22:.03)
+          .max(seep.mul(.3)).max(sheltered.mul(.38))).mul(mature)
       const quartz=smoothstep(.62,.85,small.b.add(spalls.mul(.145))).mul(bleach.add(.19))
       const record=weatherAt(vec2(p.x.add(p.z.mul(.67)).mul(.27),h.mul(.526))).a
-      const bedding=record.sub(.5).mul(ledges?.7:.35).mul(cliffFace)
-      const speckle=small.b.sub(.49).mul(.86).add(small.g.sub(.5).mul(.33))
+      const bedding=record.sub(.5).mul(ledges?.44:.3).mul(cliffFace)
+      const speckle=small.b.sub(.49).mul(.5).add(small.g.sub(.5).mul(.2))
       const cap=ledges?float(0):smoothstep(2.4,3.5,h).mul(smoothstep(-1.38,.67,p.x).oneMinus())
-      const foot=ledges?smoothstep(.03,1.17,h).oneMinus().mul(.39):
-        smoothstep(.33,1.04,h).oneMinus().mul(smoothstep(1.15,1.8,p.z)).mul(.46)
-      const crownWash=mix(vec3(1),vec3(1.47,1.19,.876),cap.max(cheek.mul(.54)).max(sheltered.mul(.71)).mul(mature))
-      color=color.mul(mix(worn,vec3(1.63,1.81,1.93),bleach.max(foot))).mul(crownWash)
-        .mul(mix(vec3(1),vec3(1.31,.685,.307),rust))
-        .mul(quartz.mul(.71).add(1)).mul(bedding.add(1)).mul(speckle.add(1))
+      // Sand swept from the face lies pale on the flared foot, in patches
+      // between the grime that the same runoff leaves behind.
+      const foot=(ledges?smoothstep(.03,1.17,h).oneMinus().mul(tread.mul(.3).add(.62)):
+        smoothstep(.33,1.04,h).oneMinus().mul(smoothstep(1.15,1.8,p.z)).mul(tread.mul(.2).add(.52)))
+        .mul(grime.mul(-1.6).add(.62).clamp(.2,1))
+      // Stripped stone is ash grey. Only the dry chamber keeps a warm cast.
+      const crownWash=mix(vec3(1),vec3(1.22,1.22,1.2),cap.max(cheek.mul(.54))
+        .max(shelter.mul(roof.oneMinus()).mul(ledges?.3:.5)).mul(mature))
+        .mul(mix(vec3(1),vec3(1.36,1.06,.8),sheltered.mul(.62).mul(mature)))
+      const tone=mix(mix(mix(worn,vec3(1.7,1.8,1.94),bleach),vec3(1.58,1.66,1.74),foot),vec3(2.02,1.9,1.62),fresh)
+      color=color.mul(tone).mul(crownWash)
+        .mul(mix(vec3(1),vec3(1.28,.74,.4),rust)).mul(roof.mul(mature).mul(-.12).add(1))
+        .mul(quartz.mul(.3).add(1)).mul(bedding.add(1)).mul(speckle.add(1))
       // Alpha stores the broken perimeter in the same mip chain as
       // height and slope. This keeps small chips from flashing at distance.
-      const flaking=smoothstep(.322,.635,roughPatch.add(cheek.mul(.22)).add(sheltered.mul(.18)))
-        .mul(mature)
+      // Pale lips only show where crust has recently come away.
+      const flaking=smoothstep(.322,.635,roughPatch.add(cheek.mul(.22)).add(sheltered.mul(.18))
+        .add(shelter.mul(.14)).add(lost.mul(.3))).mul(mature)
       const rim=freshRim.mul(flaking).mul(smoothstep(.417,.676,small.r.add(pores.mul(.21))))
-      color=mix(color,color.mul(vec3(1.34,1.3,1.17)).add(vec3(.031,.024,.016)),rim)
-      color=color.mul(pocket.mul(flaking).mul(-.325).add(1))
+        .mul(lost.mul(.5).add(shelter.mul(.2)).add(.22))
+      color=mix(color,color.mul(vec3(1.28,1.24,1.14)).add(vec3(.016,.015,.012)),rim)
+      color=color.mul(pocket.mul(flaking).mul(fresh.oneMinus()).mul(-.2).add(1))
       const ironFront=smoothstep(.423,.535,roughPatch.add(pocket.mul(.175)))
-        .mul(smoothstep(.488,.573,soot).oneMinus()).mul(1.12).clamp(0,1)
-        .mul(mature).mul(seep.max(sheltered.mul(.48)).max(recess.mul(.37)))
-      color=mix(color,color.mul(vec3(1.62,1.013,.762)),ironFront)
+        .mul(smoothstep(.53,.63,soot).oneMinus()).mul(1.12).clamp(0,1)
+        .mul(mature).mul(seep.mul(.6).max(sheltered.mul(.48)).max(recess.mul(.14)).max(lost.mul(.1)))
+      color=mix(color,color.mul(vec3(1.36,1,.8)),ironFront)
+      // A thin algal film dapples damp stone out of sun and rain: open
+      // shelter and the foot of a face, never a roof, the dry chamber or
+      // freshly stripped sand.
+      const damp=shelter.mul(.7).add(smoothstep(.25,1.5,h).oneMinus().mul(.45)).min(1)
+        .mul(sheltered.oneMinus()).mul(roof.oneMinus()).mul(cliffFace.mul(.6).add(.4))
+      const algae=smoothstep(.56,.72,large.g.mul(.42).add(medium.r.mul(.3)).add(small.g.mul(.28)).add(damp.mul(.08)))
+        .mul(damp).mul(mature).mul(fresh.oneMinus()).mul(bleach.mul(-.6).add(1))
+      color=mix(color,color.mul(vec3(.8,.97,.58)).add(vec3(.005,.008,.001)),algae.mul(.7))
       poresNormal=poresNormal.mul(flaking.mul(.63).add(.86))
-      // Short, crumbling shelves at the fine interbeds. Only the
-      // sandstone face carries the stain and its shallow relief.
+      // Fine interbeds weather back only where the crust is already
+      // open. The lamina record is aperiodic, so no two partings repeat.
       if(ledges){
-        const shoulder=y.add(p.x.mul(2.07).sin().mul(.024)).add(drift.mul(.34))
-        const beds=shoulder.mul(13.13).add(shoulder.mul(12.1).sin().mul(.38)).add(medium.r.mul(.29)).fract()
-        const groove=smoothstep(.175,.34,beds).mul(smoothstep(.34,.63,beds).oneMinus())
-          .mul(cliffFace).mul(mature).mul(smoothstep(.34,.59,roughPatch))
-        color=color.mul(vec3(.354,.39,.455).mul(groove).oneMinus())
-        bump=bump.add(vec3(-.045,1,.023).mul(groove).mul(.42))
+        const parting=smoothstep(.61,.8,record.add(medium.g.sub(.5).mul(.3))).mul(cliffFace).mul(mature)
+          .mul(skin.oneMinus().mul(.6).add(lost).min(1)).mul(smoothstep(.34,.59,roughPatch))
+        color=color.mul(vec3(.2,.22,.25).mul(parting).oneMinus())
+        bump=bump.add(vec3(-.045,1,.023).mul(parting).mul(.3))
       }
       rough=rough.add(.123).sub(skin.mul(.076))
       bump=bump.add(vec3(-.045,1,.023).mul(bedding).mul(.86))
-        .add(vec3(small.g,small.b,small.r).sub(.5).mul(.39))
+        .add(vec3(small.g,small.b,small.r).sub(.5).mul(.3))
     }
     if(rock==='granite') {
       // Separate centimetre-scale oxidation from feldspar and dark mica.
@@ -324,8 +381,13 @@ export function stoneMaterial(rock,{
     const source=variation.mul(.73).add(exposure.mul(.194)).add(visibility.oneMinus().mul(.071))
       .add(bank.mul(elbe?.064:.235)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.045))
     const eroded=source.add(pores.mul(.1)).add(small.g.sub(.5).mul(.26))
-    matte=smoothstep(elbe?.613:.598,elbe?.754:.708,eroded).mul(moss).mul(wet.oneMinus()).mul(age.mul(1.23).min(1))
+    matte=smoothstep(elbe?.64:.598,elbe?.79:.708,eroded).mul(moss).mul(wet.oneMinus()).mul(age.mul(1.23).min(1))
     crust=smoothstep(.645,.736,medium.r.mul(.33).add(small.r.mul(.34)).add(large.g.mul(.33)).add(pores.mul(.17))).mul(moss).mul(wet.oneMinus()).mul(age)
+    // Dry Elbe sandstone carries moss only in damp shelter and on treads.
+    if(elbe){
+      matte=matte.mul(open.oneMinus().mul(.9).add(tread.mul(.2)).add(.28).min(1))
+      crust=crust.mul(.72)
+    }
     const lichen=(elbe?vec3(.225,.227,.157):vec3(.44,.411,.283)).mul(small.g.mul(1.2).add(.47))
     color=mix(color,lichen,crust.mul(.43))
     const mossColor=mix(elbe?vec3(.018,.021,.009):vec3(.008,.015,.003),

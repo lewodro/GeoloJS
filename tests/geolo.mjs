@@ -6,6 +6,7 @@ import {sandstonePoreTexture} from '../src/webgpu.js'
 import {GeologyWorker} from '../src/client.js'
 import {mesh,gravelTexture,gravelCoverage,gravelMaps} from '../src/three.js'
 import {makePlan} from '../demo/world.js'
+import {sharpFeatures,thinPatches} from './helpers/weathering.mjs'
 
 const field=makePlan({view:'field',slope:'real',rock:'sandstone',seed:42,lod:'far'})
 test('Elbe sandstone uses a repeatable relief map and a gently dipping bed',()=>{
@@ -20,6 +21,18 @@ test('Elbe sandstone uses a repeatable relief map and a gently dipping bed',()=>
   assert.ok(data.some((value,k)=>k%4===3&&value>195))
   assert.ok(elbeBed(3,1,1)<elbeBed(-3,1,1))
   texture.dispose()
+})
+test('Gohrisch wall keeps its bed-bound spall plan repeatable, seed-specific, blunt and closed',()=>{
+  const build=seed=>compile({rock:'gohrisch',seed,lod:'far',cliff:{form:'wall',profile:'game'}})
+  const {cells:[cell],objects:[rock],metrics}=build(42)
+  assert.deepEqual(build(42).cells[0].positions,cell.positions)
+  assert.notDeepEqual(build(73).cells[0].positions,cell.positions)
+  assert.ok(metrics.triangles<=960&&metrics.drawCalls===1)
+  assert.equal(rock.audit.boundaryEdges+rock.audit.degenerateTriangles+rock.audit.windingConflicts,0)
+  assert.ok(rock.audit.signedVolume>10)
+  const mesh={...cell,cellSize:rock.cellSize,bounds:rock.collision}
+  assert.equal(sharpFeatures(mesh).tips,0)
+  for(const axis of [0,1,2])assert.equal(thinPatches(mesh,axis),0)
 })
 test('talus runout responds to downhill and transverse slopes in the local fan frame',()=>{
   const fan={id:'slide',origin:[0,0],width:6,length:6,count:24,diameter:[.05,.11]}

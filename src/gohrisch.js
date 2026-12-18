@@ -5,6 +5,10 @@ const ramp=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u)}
 const ridge=(x,w)=>1-ramp(0,w,Math.abs(x))
 const bench=(d,w,bevel)=>clamp((w-Math.abs(d))/bevel,0,1)
 
+// Roof levels, in elbeBed units, of the resistant beds that shed stepped
+// spall runs. The surface finish reads the same levels.
+export const spallBeds={wall:[1,1.62],alcove:[1.55,2.2,2.85]}
+
 // Different joint sets expose the low bench and the sheltered inner face.
 // Aperture, termination and lean persist through the partings in the bed.
 function joints(seed,alcove) {
@@ -89,12 +93,17 @@ function recesses(seed,alcove) {
     [-.95,.36,.957,.178,.336,.253,.34,.22],
     [.58,.558,1.02,.191,.153,.287,.176,.143]
   ]
+  // Face hollows spare the root of the tor's left cheek, the lintel over
+  // the chamber and the upper face, which breaks along joints instead. A
+  // spared row still draws, so every other hollow keeps its place.
+  const spared=(x,y,z)=>alcove&&z>.9&&(y>2.9||y>2.3&&x>-.5||y<1.45&&x<-.86)
   return main.map(([x,y,z,rx,ry,rz,rise,lean],i)=>{
     const scale=1+(random()-.5)*(i<3?.12:.29)
-    return {x:x+.113*(random()-.5),y:y+.114*(random()-.5),z,
+    const pocket={x:x+.113*(random()-.5),y:y+.114*(random()-.5),z,
       rx:rx*scale,ry:ry*scale,rz:rz*(.93+.14*random()),rise,lean,
       smooth:Math.min(.22,rx*.48,ry*.67),scale:Math.min(rx,ry,rz)*scale}
-  })
+    return spared(x,y,z)?null:pocket
+  }).filter(Boolean)
 }
 
 function faceAt(field,x,y) {
@@ -112,7 +121,7 @@ function scars(field,seed,alcove) {
     [-1.12,3.54,.48,.255,.164],[-.14,3.86,.68,.18,.115],[.79,3.43,.57,.44,.173],
     [1.32,2.77,.346,.64,.18],[-1.28,2.45,.42,.23,.123],[-1.18,1.77,.34,.312,.124],
     [-.51,2.15,.565,.162,.178],[.26,2.45,.393,.176,.134],[1.32,1.31,.45,.371,.12],
-    [-.58,2.66,.25,.135,.156],[.71,.69,.383,.18,.124]
+    [-.58,2.66,.25,.135,.156]
   ]:[
     [-2.64,1.51,.546,.14,.164],[-2.43,.96,.361,.132,.093],[-2.18,.34,.69,.14,.119],
     [-1.81,1.67,.577,.261,.195],[-1.57,1.11,.445,.13,.129],[-1.12,.87,.309,.183,.131],
@@ -121,9 +130,18 @@ function scars(field,seed,alcove) {
     [2.67,.68,.43,.237,.139],[1.162,.332,.445,.127,.144]
   ]
   const result=[]
-  for(const [x0,y0,rx,ry,depth] of patches) {
-    const x=x0+.17*(rand()-.5),y=y0+.08*(rand()-.5),z=faceAt(field,x,y)
+  for(const [x0,y0,rx,r,depth] of patches) {
+    const x=x0+.17*(rand()-.5),centre=y0+.08*(rand()-.5),z=faceAt(field,x,centre)
     if(z<.61)continue
+    let low=centre-r,high=centre+r
+    if(!alcove) {
+      // A fracture that ends inside the resistant ledge would leave a
+      // thin flake of it. It runs on to the bedding plane instead.
+      const bed=elbeBed(x,0,z)
+      if(low+bed>1&&low+bed<1.22)low=.97-bed
+      if(high+bed>1.2&&high+bed<1.42)high=1.45-bed
+    }
+    const y=(low+high)*.5,ry=(high-low)*.5
     const strike=rand()>.5?.34:-.31
     const dip=alcove&&y<3.12?.49:.049
     result.push({x,y,z:z-depth*.84,rx,ry,rise:dip+.163*(rand()-.5),
@@ -159,13 +177,72 @@ function spalls(field,seed,alcove) {
     const r=radius*(.86+rand()*.68),ry=r*(.61+rand()*.56),rz=r*(1.17+.95*rand())
     const tilt=rise*.63+rand()*.72-.36
     const z=faceAt(field,x,y)
-    if(z<=-.53)continue
+    // The case-hardened shoulder of the tor stays massive and intact, as
+    // do the root of its left cheek and the clean plane of the upper panel.
+    if(z<=-.53||alcove&&(x>1.02||y>3.05&&x<-.3||y<1.3&&x<-.7))continue
     const center=z+rz*(alcove?.17:.28)
     chips.push({x,y,z:center,rx:r,ry,rz,rise:tilt,lean:.16,smooth:.306*r,scale:Math.min(r,ry),broken:j%3!==0})
     if(j%2===0)chips.push({x:x-.61*r,y:y+.7*ry,z:center-.14*rz,rx:.62*r,ry:.62*ry,
       rz:.73*rz,rise:-.27,lean:-.24,smooth:.32*r,scale:.55*Math.min(r,ry)})
   }
   return chips
+}
+
+// Crust breaks away beneath a resistant bed in short runs. Every member
+// keeps that bedding plane as its roof. Floors, widths and depths step
+// en echelon along the run and each back stays parallel to the local
+// face. Probe the finished parent, including the rear wall of a recess,
+// and drop a member that would leave a thin shelf, rib or septum.
+function bedSpalls(field,seed,alcove) {
+  const rand=stream(seed,'gohrisch','bed-spalls')
+  // Start, bed level of the shared roof, members, least and greatest height.
+  const [first,second,third]=alcove?spallBeds.alcove:spallBeds.wall
+  const beds=alcove?[[-1.46,first,3,.22,.38],[-1.42,second,3,.2,.36],[-1.36,third,3,.22,.4]]:
+    [[-2.92,first,4,.2,.4],[-1.74,first,3,.22,.42],[.64,first,4,.2,.4],[2.04,first,3,.2,.38],
+      [-2.6,second,3,.16,.22],[.94,second,4,.16,.22]]
+  const solid=(x,y,z)=>field.sample(x,y,z,field.column(x,z))<0
+  const face=(x,y)=>{
+    let hi=faceAt(field,x,y)+.0315,lo=hi-.063
+    for(let n=0;n<3;n++){const m=(lo+hi)*.5;if(solid(x,y,m))lo=m;else hi=m}
+    return (lo+hi)*.5
+  }
+  const steps=[]
+  for(const [x0,level,count,low,high] of beds) {
+    const run=[]
+    let edge=x0+.16*(rand()-.5)
+    for(let j=0;j<count;j++) {
+      const width=.27+.2*rand(),drop=low+(high-low)*rand(),depth=.15+.08*rand()
+      const fall=.2+.35*rand(),lean=.24*(rand()-.5),chipped=rand()<.42
+      const x=edge+width*.5
+      edge+=width
+      if(alcove&&edge>-.45)continue
+      let roof=level-elbeBed(x,0,1)
+      const z=face(x,roof-.5*drop)
+      if(z<(alcove?.2:.5))continue
+      roof=level-elbeBed(x,0,z)
+      run.push({x,half:width*.5+.03,level,drop,depth,fall,lean,chipped,roof,face:z})
+    }
+    const a=run[0],b=run[run.length-1]
+    const slope=run.length>1?clamp((b.face-a.face)/(b.x-a.x),-.4,.4):0
+    for(const {x,half,drop,depth,fall,lean,chipped,roof,face:front} of run) {
+      // A ledge that already overhangs its bed is not undermined further.
+      const nose=face(x,roof+.12),z=Math.max(front-depth,nose-.36),y=roof-.5*drop
+      if(front-z<.09||!solid(x,y,z-.17)||!solid(x,roof+(alcove?.2:.26),z+.08)||
+        !solid(x,roof-drop-.17,z+.05))continue
+      // Open the riser into a hollow or joint beside it rather than
+      // leave a septum. Probe near the back and just behind the face.
+      const reach=side=>{
+        for(const s of [.1,.2])for(const h of [.3,.7])for(const w of [z+.05,front-.04])
+          if(!solid(x+side*(half+s),roof-h*drop,w))return .5*s+.03
+        return 0
+      }
+      const left=reach(-1),right=reach(1)
+      // Some members also break the full height of a projecting nose.
+      const chip=chipped&&nose-z>.24
+      steps.push({x:x+right-left,half:half+left+right,level,drop,z,slope,fall,lean,nose:chip?nose:0})
+    }
+  }
+  return steps
 }
 
 function honeycomb(d,pockets,x,y,z) {
@@ -251,12 +328,18 @@ export function gohrischField(seed,noise,form) {
   const shoulder=.86+.27*random(),notch=-.89+(random()-.5)*.41
   const gap=.24+.39*random(),lean=(random()-.5)*.156
   const hollowRise=.64+.51*random(),tiltBack=.041+.12*random()
-  let chips,cuts
+  // Joints divide the wall into banks that retreated by different amounts.
+  // Each bank keeps a near-planar face and steps at the joint bounding it.
+  const ends=[-3.17,...planes.map(j=>j.x),3.17]
+  const retreat=k=>{const x=(ends[k]+ends[k+1])*.5;return .118*Math.cos(2.42*x-.22)+.096*Math.sin(4.38*x+1)}
+  const base=retreat(0),offsets=planes.map((j,k)=>retreat(k+1)-retreat(k))
+  let chips,cuts,runs
   const field={
     rounded:true,
     // Differential retreat of thin beds leaves short planar risers.
     // Shear the section in depth, including both sides of any overhang.
     // This does not taper the layer, move the base or open the saw cut.
+    // A bed thinner than two cells would only alias on the lattice.
     dress(p) {
       for(let k=0;k<p.length;k+=3) {
         const x=p[k],y=p[k+1],z=p[k+2]
@@ -264,9 +347,9 @@ export function gohrischField(seed,noise,form) {
         const h=elbeBed(x,y,z)
         const strike=x+.16*y+.12*z
         const layer=h+.025*noise.fbm2(strike*1.52,h*1.2,2)
-        const strong=noise.value2(strike*2.73,layer*6.79)
-        const sandstone=clamp((strong-.46)*2.8,-.52,.52)
-        const face=noise.value2(strike*5.77+.34*y,layer*10.24)
+        const strong=noise.value2(strike*1.47,layer*3.6)
+        const sandstone=clamp((strong-.46)*4.6,-.52,.52)
+        const face=noise.value2(strike*3.1+.34*y,layer*5.3)
         const scar=Math.abs(face-.47)
         const fault=clamp((noise.value2(strike*4.29-.6*y,layer*2.4)-.5)*3,-.5,.5)
         const shift=.083*sandstone+.062*fault+.057*(scar-.19)
@@ -282,14 +365,15 @@ export function gohrischField(seed,noise,form) {
         .56*ramp(1.09,2.13,Math.abs(u-.08))-gap*.27*ridge(u-.86,.57):
         1.927+bias+.027*x+tilt*x-.06*z+.111*wash+
         .091*ridge(u+2.06,1.11)+.117*ridge(u-1.84,.69)-
-        gap*.362*ridge(u-notch,.61)-.211*ramp(2.62,3.3,Math.abs(u))
+        gap*.362*bench(u-notch,.42,.1)-.211*ramp(2.62,3.3,Math.abs(u))
       const face=alcove?1.23-.04*x+.097*Math.sin(1.91*x+.97)+.084*wash:
-        1.026+.091*Math.cos(2.42*x-.22)+.074*Math.sin(x*4.38+1)+.061*wash
+        1.026+.03*Math.cos(2.42*x-.22)+.024*Math.sin(x*4.38+1)+.061*wash
       const pockets=scoops.filter(p=>Math.abs(x-p.x)<p.rx*1.68+.54&&Math.abs(z-p.z)<p.rz*1.69+.38)
       const bed=elbeBed(x,0,z)
       const flakes=chips?.filter(p=>Math.abs(x-p.x)<p.rx*1.68+.13&&Math.abs(z-p.z)<p.rz*1.7+.087)
       const facets=cuts?.filter(p=>Math.abs(x-p.x)<p.rx+.46&&z>p.z-.51)
-      return {crown,face,footprint,pockets,bed,wash,flakes,facets}
+      const steps=runs?.filter(p=>Math.abs(x-p.x)<p.half+.1&&z>p.z-.25)
+      return {crown,face,footprint,pockets,bed,wash,flakes,facets,steps}
     },
     sample(x,y,z,c) {
       // The unbroken rear and foot enclose the rock. The only internal
@@ -305,7 +389,7 @@ export function gohrischField(seed,noise,form) {
       const top=y-c.crown+.05*broad+.019*pore
       const back=(alcove?-1.49:-1.17)-z+.19*c.wash+.14*broad+.059*pore
       let front=c.face
-      let side,d
+      let side,d,bank=base
       if(alcove) {
         // A projecting cornice, a long sloping runnel and a flared foot
         // frame the deeper chamber. The runnel only traverses the front.
@@ -313,14 +397,18 @@ export function gohrischField(seed,noise,form) {
         const reach=ramp(-1.95,-1.44,x)*ramp(1.8,.46,x)
         const channel=reach*ridge(band-2.54,.305+.055*ramp(-1.5,.4,X))
         const brow=reach*ridge(band-2.93,.44)
+        // The foot sweeps out in a concave apron. Two resistant beds
+        // leave flat treads on the worn cheek left of the chamber.
+        const sweep=clamp((1.02-h)/1.1,0,1.15),cheek=ramp(-.45,-.8,x)
         front+=.047*brow-.201*channel+.121*ridge(Y-3.66+.16*x,.47)
           -.206*ridge(X+.39,.69)*ridge(Y-1.78,.53)
-          -.29*ridge(Y-2.54,.8)*ramp(.38,1.63,x)+.16*ridge(h-.35,.71)
+          -.29*ridge(Y-2.54,.8)*ramp(.38,1.63,x)+.19*sweep*sweep
+          -.11*cheek*(ramp(1.8,1.86,level)+ramp(2.45,2.51,level))
           +.059*Math.sin(3.2*X+1.48*Y)+.027*Math.sin(9.4*Y+3.46*X)
         side=Math.abs(X+.104*z+.037*y)-1.81+.19*ramp(2.59,4.35,y)
           +.153*ridge(y-2.52,.71)+.082*z+.061*Math.sin(2.88*z+1.74*Y)
-        const trunk=smax(side,z-front,.343)
-        d=smax(smax(trunk,back,.29),top,.29)
+        const trunk=smax(side,z-front,.26)
+        d=smax(smax(trunk,back,.29),top,.24)
         // A joint plane clips the sheltered side of the tor. The
         // inclined cap ends against this plane in a short diagonal.
         d=Math.max(d,.69*X+.78*z+.17*y-2.434+.025*pore,
@@ -329,45 +417,63 @@ export function gohrischField(seed,noise,form) {
         const cove=ridge(X+.24,.789)
         const step=ramp(-1.25,-.71,X)*ramp(1.94,1.55,X)
         const flute=level-.09*Math.sin(1.59*x)-.05*warp
-        front+=.164*bench(flute-.27,.34,.157)+.097*bench(flute-1.22,.321,.132)+.139*bench(level-1.67,.219,.069)
+        for(let n=0;n<planes.length;n++)bank+=offsets[n]*ramp(-.055,.055,across(x,y,z,planes[n],warp))
+        // The top bank runs flat to the crown. The pale foot sweeps out
+        // in a concave apron, further on the bank left of the break.
+        const sweep=clamp((.66-flute)/.7,0,1.1)
+        front+=bank+(.2+.1*ramp(-.74,-1.62,X))*sweep*sweep
+          +.097*bench(flute-1.22,.321,.132)+.139*clamp((level-1.52)/.069,0,1)
           +.056*ridge(h-1.83,.4)-.072*ramp(1.71,2.28,level)
           -.071*bench(flute-.62,.206,.124)-.049*bench(h-.976,.237,.094)-.076*ridge(level-1.44,.158)
           -.062*ridge(level-1.642,.111)*ramp(.7,1.98,x)
           -.439*cove*ridge(level-.78,.68)-.098*step*ridge(level-.75,.39)
-          +.13*Math.sin(X*1.58+y*.54)+.089*ridge(X-1.04,.53)
+          +.06*Math.sin(X*1.58+y*.54)+.089*ridge(X-1.04,.53)
         side=Math.abs(X+.141*z-.047*y)-3.104+.18*ramp(.36,1.4,z)+.041*warp
         // A more resistant pair of ledges survives on opposite banks of
-        // the break. Thick sandstone below rounds into a narrower shoe.
+        // the break.
         const slab=ramp(-1.16,-1.7,X)+ramp(.44,.96,X)
         front+=slab*(.106*bench(h-1.182,.222,.116)-.072*ridge(h-.843,.302))
-          +.124*bench(h-.214,.353,.176)*ramp(-.74,-1.62,X)
-        d=smax(smax(side,z-front,.18),back,.243)
-        d=smax(d,top,.129)
+        d=smax(smax(side,z-front,.13),back,.243)
+        d=smax(d,top,.1)
       }
       d+=(alcove?.088:.063)*broad+.052*pore+.016*noise.fbm3(x*8.9,y*10.1,z*9.41,1)
-      if(z>-.96&&c.pockets.length)d=honeycomb(d,c.pockets,X,Y,Z)
+      if(z>-.96&&c.pockets.length) {
+        // A sound wall remains between a hollow and the end of the bank.
+        const hollow=honeycomb(d,c.pockets,X,Y,Z)
+        d=alcove?hollow:Math.min(hollow,Math.max(d,-side-.2))
+      }
+      if(alcove&&level>2.3) {
+        // A slab has parted from the weather shoulder along one oblique
+        // plane. The scar ends on a bedding tread and against the riser
+        // of the middle joint. It leans back, so nothing overhangs.
+        const plane=z-.08*x+.07*y-1.159+.02*pore
+        d=smax(d,Math.min(plane,-across(x,y,z,planes[1],warp),level-2.5),.04)
+      }
       if(alcove&&x>-1.55&&x<.21&&y<2.54) {
         // The dipping roof dies into a weathered jamb. The jamb widens
         // towards its root and separates two generations of hollows.
+        // Joint-bounded faces keep the jamb a blunt prism, not a tube.
         const rib=X+.649-.39*(Y-1.43)
-        const flank=Math.abs(rib)-.196-.147*ramp(1.66,.6,Y)+.04*pore
-        const limit=smax(flank,Math.abs(Y-1.344)-.91,.163)
-        const face=.971+.116*Y+.067*broad+.043*pore-.164*ridge(Y-1.25,.214)
-        d=smin(d,smax(limit,Math.max(z-face,.17-z),.215),.148)
+        const flank=Math.abs(rib)-.196-.147*ramp(1.66,.6,Y)+.02*pore
+        const limit=smax(flank,Math.abs(Y-1.344)-.91,.09)
+        const face=.971+.116*Y+.067*broad+.02*pore-.15*bench(Y-1.25,.2,.08)
+        d=smin(d,smax(limit,Math.max(z-face,.17-z),.11),.09)
       }
       if(!alcove&&z>.25) {
-        // A resistant bed grows back into the parent rock. Round its
-        // nose in cross section before the joints split it into blocks.
-        const ledge=level-1.394+.046*Math.cos(1.6*X)+.027*broad+.059*ridge(X+.81,.63)
-        const toe=level-.59-.067*Math.sin(1.57*x)-.034*X
-        const raised=ledge+.186-.04*warp+.036*pore
-        const depth=.794+.128*Math.sin(1.91*x+.37)+.067*broad
-        const extent=1.283+.092*Math.sin(2.87*x+.5)+.118*warp+.041*pore-.586*ridge(X+.24,.694)
+        // A resistant bed grows back into the parent rock. Its tread
+        // follows the bedding and its blunt nose follows the bank. The
+        // roof flares back into the softer bed instead of ending as a
+        // plate. Partings stay shallow notches at the foot of a riser.
+        const ledge=level-1.394+.018*Math.cos(1.6*X)+.012*broad+.024*ridge(X+.81,.63)
+        const toe=level-.59-.03*Math.sin(1.57*x)-.015*X
+        const raised=ledge+.186-.016*warp+.012*pore
+        const extent=1.27+.5*bank+.045*Math.sin(2.87*x+.5)+.05*warp+.02*pore-.586*ridge(X+.24,.694)
           -.181*ridge(X+1.83,.43)-.185*ridge(X-1.6,.41)
-        const lip=smax(Math.abs(raised)-.201-.048*warp,z-extent,.096)
+        const root=clamp((extent-z-.04)/.24,0,1)
+        const lip=smax(Math.max(raised-.201,-raised-.201-.2*root*root)-.02*warp,z-extent,.055)
         d=smin(d,smax(lip,Math.max(side+.015,.48-z,top),.137),.067)
-        d=smax(d,smin(.061-Math.abs(ledge),z-depth,.077),.067)
-        d=smax(d,smin(.049-Math.abs(toe),z-depth-.081,.081),.062)
+        d=smax(d,smin(.066-Math.abs(ledge-.081),z-front+.04-.03*broad,.077),.05)
+        d=smax(d,smin(.062-Math.abs(toe),z-front+.1-.03*broad,.081),.05)
       }
       for(const j of planes) {
         const offset=across(x,y,z,j,warp)
@@ -375,14 +481,17 @@ export function gohrischField(seed,noise,form) {
         const tip=y-j.toe+.2*broad
         const width=j.gap+.022*warp+.056*ramp(-.3,1.18,tip)+.045*ramp(-.35,.18,top)
         const lip=width-Math.abs(offset+.022*pore)
-        const opening=smin(lip,Math.min(tip,z-.88+j.depth*shoulder-.157*broad),.074)
+        let opening=smin(lip,Math.min(tip,z-.88+j.depth*shoulder-.157*broad),.074)
+        // A joint stays tight where it would only split a thin rib off
+        // the end of the wall.
+        if(!alcove)opening=Math.min(opening,-side-.27)
         d=smax(d,opening,.042)
       }
       if(alcove&&y<1.46) {
         // A broad ramp of intact stone leads up to the rear of the chamber.
         const rampEnd=smax(Math.abs(X+.43+.096*z)-1.04,Math.abs(Z-.836)-1.138+.106*X+.048*broad,.38)
         const surface=y+.413*z-.96+.085*X-.047*broad+.018*pore
-        d=smin(d,smax(rampEnd,surface,.225),.157)
+        d=smin(d,smax(rampEnd,surface,.15),.11)
       }
       if(c.facets?.length&&d<.31)for(const p of c.facets) {
         const u=x-p.x+.021*pore,v=y-p.y-p.rise*u+.018*warp+.014*pore
@@ -392,10 +501,20 @@ export function gohrischField(seed,noise,form) {
         d=smax(d,Math.min(w,edge+clamp(.24*w,0,.048)),.047)
       }
       if(c.flakes?.length&&d<.27)d=honeycomb(d,c.flakes,x+.046*pore,y+.044*pore+.031*warp,z+.038*broad)
+      if(c.steps?.length&&d<.3)for(const p of c.steps) {
+        // Positive below the roof. The unwarped bed keeps the roof flat.
+        const v=p.level-y-c.bed
+        if(v<(p.nose?-.5:-.05)||v>p.drop+.12)continue
+        const u=x-p.x,w=z-p.z-p.slope*u+.012*pore
+        const roof=v+(p.nose?.45*clamp((z-p.nose+.13)*30,0,1):0)
+        const floor=p.drop-v+Math.min(p.fall*w,.07)
+        d=smax(d,Math.min(w,roof,floor,p.half-Math.abs(u+p.lean*(v-.5*p.drop))),.03)
+      }
       return smax(d,-.456-y,.052)
     }
   }
   cuts=scars(field,seed,alcove)
   chips=spalls(field,seed,alcove)
+  runs=bedSpalls(field,seed,alcove)
   return field
 }

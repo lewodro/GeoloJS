@@ -1,10 +1,12 @@
-export type Rock = 'sandstone' | 'gohrisch' | 'limestone' | 'granite'
-export type Kind = 'field' | 'chip' | 'talus' | 'menhir' | 'capstone' | 'boulder' | 'slab' | 'pebble'
+export type Rock = 'sandstone' | 'gohrisch' | 'limestone' | 'granite' | 'basalt' | 'concretion' | 'badland' | 'karst'
+export type Kind = 'field' | 'chip' | 'talus' | 'menhir' | 'capstone' | 'boulder' | 'slab' | 'pebble' | 'drum'
 export type Tier = 'near' | 'mid' | 'far'
 export type XZ = [number, number]
 export type XYZ = [number, number, number]
 export interface Grid {origin: XZ; step: XZ; rows: number[][]}
-export interface Shape {positions: Float32Array; indices: Uint16Array | Uint32Array; rockPositions?: Float32Array}
+export interface Patch {positions:ArrayLike<number>; indices:ArrayLike<number>}
+export type Terrain=Grid|Patch
+export interface Shape {positions: Float32Array; indices: Uint16Array | Uint32Array; rockPositions?: Float32Array; pigment?: Float32Array}
 export interface Surface extends Shape {colors: Float32Array; normals: Float32Array; material: Rock}
 export interface Bounds {min: XYZ; max: XYZ}
 export interface Audit {boundaryEdges:number; degenerateTriangles:number; windingConflicts:number; signedVolume:number; triangles:number; vertices:number}
@@ -26,6 +28,8 @@ export interface Stone extends Geology {
   age?:number
   transport?:number
   toolMarks?:boolean
+  /** Linear RGB factors on the rock color. */
+  pigment?:XYZ
   restOn?:string[]
   mask?:boolean
   apron?:number
@@ -45,7 +49,7 @@ export interface Outcrop extends Shape {
   triangles:number; cellSize:number; initialTriangles:number; reductionAccepted:boolean
 }
 export interface Section {
-  terrain?:Grid; lining?:Omit<Lining,'id'>
+  terrain?:Terrain; lining?:Omit<Lining,'id'>
   id:string; area?:XZ[]; line?:XZ[]; width?:number; count?:number
   kind?:Kind; rock?:Rock; diameter?:[number,number]
   settings?:Pick<Stone,'embed'|'weathering'|'age'|'transport'|'toolMarks'|'tilt'|'roll'|'mask'|'apron'|'detailCap'|'segments'>
@@ -54,21 +58,59 @@ export interface Input extends Geology {
   joints?:boolean
   occlusion?:OcclusionSettings
   revision?:number; cellSize?:number; metresPerPixel?:number
-  terrain?:Grid; exclude?:XZ[][]; pieces?:Stone[]; sections?:Section[]; cliff?:Cliff; linings?:Lining[]
+  formations?:PlacedFormation[]; water?:Water
+  terrain?:Terrain; exclude?:XZ[][]; pieces?:Stone[]; sections?:Section[]; cliff?:Cliff; linings?:Lining[]
 }
+export type FormationKind='basalt'|'concretion'|'hoodoo'|'tsingy'
+export type FormationForm='organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'
+export interface FormationOptions {
+  kind?:FormationKind; form?:FormationForm; seed?:number; id?:string; lod?:Tier; size?:XYZ
+  /** Metres of closed rock below the ground. */
+  root?:number
+  /** Basalt: 0 is a slow lava lake with stout columns, 1 is a chilled flow. */
+  cooling?:number
+  bend?:number
+  /** Concretion: opening of the shrinkage cracks. */
+  shrinkage?:number
+  /** Trovant: number of merged cementation centres. */
+  growth?:number
+  /** Hoodoo: recession of the soft beds. */
+  erosion?:number
+  count?:number
+  /** Tsingy: depth of the flutes and width of the joints. */
+  rain?:number
+}
+export interface PlacedFormation extends FormationOptions,Pick<Stone,'x'|'z'|'yaw'|'tilt'|'roll'|'embed'|'age'|'restOn'|'mask'|'apron'|'detailCap'> {id:string; loose?:boolean}
+export interface FormationPart {start:number;count:number;vertex:number;vertices:number}
+export interface FormationShape extends Shape {
+  pigment:Float32Array; rockPositions:Float32Array; fresh?:Uint32Array; parts:FormationPart[]
+  kind:FormationKind; form:FormationForm; rock:Rock; seed:number; lod:Tier; size:XYZ; bounds:Bounds; audit:Audit; triangles:number
+}
+export function formation(options?:FormationOptions):FormationShape
+export const formations:Record<FormationKind,{rock:Rock;process:'cooling'|'shrinkage'|'erosion'|'rain';value:number;forms:Partial<Record<FormationForm,XYZ>>}>
+export function processOf(kind:FormationKind,form?:FormationForm):'cooling'|'shrinkage'|'growth'|'erosion'|'rain'
+export function columnWidth(cooling:number):number
+export const tsingyCrest:number
+export interface Water {line:XYZ[];up?:XYZ}
+export function waterDistance(positions:Float32Array,water:Water):Float32Array
+export interface Collider {footprint:XZ[];bottom:number;top:number}
 export interface Mask {footprint:XZ[];depth:number;apron:number}
 export interface Contact {base:string|null; x:number; y:number; z:number}
 export interface Placement {
   id:string; footprint:XZ[]; collision:Bounds; bottom:number; top:number; growth:number[]
   mask?:Mask; supports:Contact[]; tilt?:number; audit?:Audit; cellSize?:number; peak?:XYZ
+  /** Share of the footprint above a terrain patch. */
+  coverage?:number
+  /** One convex prism per column, tower or blade of a formation. */
+  colliders?:Collider[]
 }
 export interface Part extends Placement {material:Rock; cell:string; tint?:number}
 export interface Range {id:string; material:Rock; start:number; count:number; vertex:number; vertices:number}
 export interface Batch extends Shape {colors:Float32Array; normals:Float32Array; ranges:Range[]}
 export interface OcclusionSettings {resolution?:number;directions?:number;radius?:number;groundY?:number|null}
 export function bakeOcclusion(data:Shape & {normals:Float32Array},settings?:OcclusionSettings):Float32Array
-export interface Cell extends Batch {material:Rock; key:string;visibility?:Float32Array;exposure?:Uint8Array;joints?:Float32Array}
-export function visibleIndices(cell:Cell,terrain:Grid,options?:{clearance?:number}):Pick<Cell,'indices'|'ranges'> & {removedTriangles:number}
+export interface Cell extends Batch {material:Rock; key:string;visibility?:Float32Array;exposure?:Uint8Array;joints?:Float32Array;waterDistance?:Float32Array}
+export function visibleIndices(cell:Cell,terrain:Terrain,options?:{clearance?:number}):Pick<Cell,'indices'|'ranges'> & {removedTriangles:number}
 export interface Fine {id:string; x:number; z:number; diameter:number; area:number; material:Rock; color:XYZ}
 export type Grain=Pick<Fine,'material'|'diameter'>
 export interface GravelOptions {seed?:number;rock?:Rock;resolution?:number;tile?:number}
@@ -91,12 +133,13 @@ export function finish(shape:Shape,rock?:Rock,tint?:number):Surface
 export function batch(parts:(Surface & {id:string})[]):Batch
 export function compile(input?:Input):Result
 export function auditMesh(p:Float32Array,i:Uint16Array|Uint32Array):Audit
-export function heightAt(grid:Grid|undefined,x:number,z:number):number
+/** NaN outside a patch or in one of its holes. */
+export function heightAt(grid:Terrain|undefined,x:number,z:number):number
 export function hull(points:XZ[]):XZ[]
 export function inside(x:number,z:number,polygon:XZ[]):boolean
 export function excluded(x:number,z:number,radius:number,polygons:XZ[][]):boolean
-export function settle(raw:Shape,spec:Stone,grid?:Grid,parents?:(Shape & {id:string})[]):Placement
-export function fixedSurface(raw:Shape,spec:{id:string;mask?:boolean;embed?:number;apron?:number},grid?:Grid):Placement
+export function settle(raw:Shape,spec:Stone,grid?:Terrain,parents?:(Shape & {id:string})[]):Placement
+export function fixedSurface(raw:Shape,spec:{id:string;mask?:boolean;embed?:number;apron?:number},grid?:Terrain):Placement
 export function sampleMask(mask:Mask,x:number,z:number):{depression:number;gravel:number}
 export function scatter(section:Section,world?:Input):Stone[]
 export function talusFan(fan:Section & {origin:XZ;length:number;width:number;yaw?:number},world?:Input):Stone[]

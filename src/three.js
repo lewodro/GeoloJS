@@ -9,6 +9,7 @@ export function geometry(data) {
   geo.setIndex(new BufferAttribute(data.indices,1))
   if(data.joints)geo.setAttribute('jointTrace',new BufferAttribute(data.joints,2))
   if(data.rockPositions)geo.setAttribute('rockPosition',new BufferAttribute(data.rockPositions,3))
+  if(data.waterDistance)geo.setAttribute('waterDistance',new BufferAttribute(data.waterDistance,1))
   if(data.visibility)geo.setAttribute('visibility',new BufferAttribute(data.visibility,1))
   // WebGPU has no standalone normalized 8-bit scalar vertex format.
   // Keep the worker transfer compact and expand only at the GPU boundary.

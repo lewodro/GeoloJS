@@ -1,4 +1,4 @@
-import { compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, type Input } from 'geolojs'
+import { compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, type Input, type Patch } from 'geolojs'
 import { mesh,gravelTexture,gravelCoverage,gravelMaps } from 'geolojs/three'
 import { stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
 import { GeologyWorker } from 'geolojs/client'
@@ -27,3 +27,13 @@ for (const cell of detail.cells) {
   const weather=weatherTexture(64)
   mesh(cell,stoneMaterial(cell.material,{weather,joints:!!cell.joints,sourceCoordinates:!!cell.rockPositions,occlusion:!!cell.visibility}))
 }
+const patch:Patch={positions:new Float32Array(9),indices:new Uint32Array([0,1,2])}
+const ground:number=heightAt(patch,.2,.2)
+const tower=formation({kind:'hoodoo',form:'goblins',erosion:.7,count:3,lod:'mid'})
+tower.parts.forEach(part=>tower.indices.subarray(part.start,part.start+part.count))
+const [w,h,d]=formations.basalt.forms.organ??[1,ground,1]
+const site=compile({terrain:patch,water:{line:[[0,1,0],[w,.4,d]],up:[0,1,0]},formations:[{id:'pipes',kind:'basalt',form:'organ',[processOf('basalt')]:.6,size:[w,h,d]}],
+  pieces:[{id:'drum',kind:'drum',rock:'basalt'}]})
+site.objects[0].colliders?.map(c=>c.footprint.length*(c.top-c.bottom))
+const damp:Float32Array=waterDistance(tower.positions,{line:[[0,0,0]]})
+stoneMaterial('basalt',{waterDistance:damp.length>0,waterStage:.1})

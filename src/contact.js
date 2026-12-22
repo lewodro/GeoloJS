@@ -1,6 +1,7 @@
 // Piecewise-linear height grid. Use the same diagonal as the host terrain mesh.
 export function heightAt(grid,x,z) {
   if(!grid) return 0
+  if(isPatch(grid)) return patchHeight(grid,x,z)
   const {origin,step,rows}=grid
   const u=Math.max(0,Math.min(rows[0].length-1,(x-origin[0])/step[0]))
   const v=Math.max(0,Math.min(rows.length-1,(z-origin[1])/step[1]))
@@ -8,6 +9,71 @@ export function heightAt(grid,x,z) {
   const s=u-a,t=v-b,L=rows[b],H=rows[b+1]
   return s+t<=1 ? L[a]*(1-s-t)+L[a+1]*s+H[a]*t :
     H[a+1]*(s+t-1)+L[a+1]*(1-t)+H[a]*(1-s)
+}
+
+// An indexed Y-up surface keeps the host's own triangles. It must have one
+// height per XZ position. Points outside it or in a hole return NaN.
+export const isPatch=grid=>!!grid?.indices
+const patches=new WeakMap()
+
+export function checkPatch({positions:p,indices:i}) {
+  if(!p||p.length<9||p.length%3||!i.length||i.length%3)throw RangeError('Invalid terrain patch')
+  for(let k=0;k<p.length;k++)if(!Number.isFinite(p[k]))throw RangeError('Invalid terrain patch position')
+  for(let k=0;k<i.length;k++)if(!(i[k]>=0&&i[k]<p.length/3))throw RangeError('Invalid terrain patch index')
+}
+
+function patchIndex(patch) {
+  if(!patches.has(patch)) {
+    const {positions:p,indices:i}=patch,list=[]
+    for(let k=0;k<i.length;k+=3) {
+      const a=3*i[k],b=3*i[k+1],c=3*i[k+2]
+      list.push(triangle(p[a],p[a+1],p[a+2],p[b],p[b+1],p[b+2],p[c],p[c+1],p[c+2]))
+    }
+    patches.set(patch,{index:triangleIndex(list),buffer:[],probe:new Array(13).fill(0)})
+  }
+  return patches.get(patch)
+}
+
+function patchHeight(patch,x,z) {
+  const {index,buffer,probe}=patchIndex(patch)
+  probe[9]=probe[10]=x;probe[11]=probe[12]=z
+  for(const id of candidates(probe,index,buffer)) {
+    const t=index.triangles[id]
+    if(x<t[9]-1e-9||x>t[10]+1e-9||z<t[11]-1e-9||z>t[12]+1e-9)continue
+    const y=sample(t,x,z)
+    if(y!==undefined)return y
+  }
+  return NaN
+}
+
+// Share of a convex footprint that lies above supplied triangles.
+function patchCoverage(patch,footprint) {
+  const size=poly=>{
+    let a=0
+    for(let k=0;k<poly.length;k++){const [x,z]=poly[k],[u,v]=poly[(k+1)%poly.length];a+=x*v-u*z}
+    return Math.abs(a)/2
+  }
+  const total=size(footprint)
+  if(!total)return 1
+  let covered=0
+  const xs=footprint.map(p=>p[0]),zs=footprint.map(p=>p[1])
+  const x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs)
+  for(const t of patchIndex(patch).index.triangles) {
+    if(t[9]>x1||t[10]<x0||t[11]>z1||t[12]<z0)continue
+    let poly=[[t[0],t[2]],[t[3],t[5]],[t[6],t[8]]]
+    for(let k=0;k<footprint.length&&poly.length;k++) {
+      const [a,b]=footprint[k],[c,d]=footprint[(k+1)%footprint.length],out=[]
+      const side=([x,z])=>(c-a)*(z-b)-(d-b)*(x-a)
+      for(let j=0;j<poly.length;j++) {
+        const p=poly[j],q=poly[(j+1)%poly.length],s=side(p),r=side(q)
+        if(s>=0)out.push(p)
+        if(s>=0!==r>=0)out.push([p[0]+(q[0]-p[0])*s/(s-r),p[1]+(q[1]-p[1])*s/(s-r)])
+      }
+      poly=out
+    }
+    if(poly.length>2)covered+=size(poly)
+  }
+  return Math.min(1,covered/total)
 }
 
 export function hull(points) {
@@ -164,6 +230,7 @@ function overlap(low,high,visit) {
 }
 
 function terrainFaces(grid,x0,z0,x1,z1) {
+  if(isPatch(grid))return patchIndex(grid).index.triangles.filter(t=>t[9]<=x1&&t[10]>=x0&&t[11]<=z1&&t[12]>=z0)
   const {origin:[ox,oz],step:[sx,sz],rows}=grid,columns=rows[0].length,list=[]
   const height=(i,j)=>rows[Math.max(0,Math.min(rows.length-1,j))][Math.max(0,Math.min(columns-1,i))]
   for(let i=Math.floor((x0-ox)/sx);i<=Math.floor((x1-ox)/sx);i++)
@@ -218,6 +285,8 @@ function settlePose(geometry,spec,grid,parents,context,trial=false) {
   const lifts=trial?new Map():null
   function test(base,X,Z,h,y) {
     const gap=h-y
+    // No terrain below this vertex. The remaining contacts decide.
+    if(gap!==gap)return
     if(trial) {
       if(gap>(lifts.get(base)??-Infinity))lifts.set(base,gap)
       return
@@ -259,9 +328,10 @@ function settlePose(geometry,spec,grid,parents,context,trial=false) {
     for(const parent of context.parents) overlap(underside,parent.surface,(X,Z,h,y)=>test(parent.id,X,Z,h,y))
   }
   if(trial) return lifts
+  if(best===-Infinity)throw RangeError('No terrain below '+spec.id)
   for(let j=1;j<p.length;j+=3)p[j]+=best
   const footprint=hullFlat(points)
-  return {id:spec.id,footprint,bottom:bottom+best,top:top+best,supports:contacts,tilt,
+  return {...(isPatch(grid)?{coverage:patchCoverage(grid,footprint)}:{}),id:spec.id,footprint,bottom:bottom+best,top:top+best,supports:contacts,tilt,
     collision:{min:[x0,bottom+best,z0],max:[x1,top+best,z1]},growth:growthFaces(p,indices,grid),
     ...(spec.mask?{mask:{footprint,depth:embed,apron:spec.apron??.12}}:{})}
 }
@@ -341,7 +411,7 @@ export function fixedSurface({positions:p,indices},spec,grid) {
   }
   for(let k=0;k<indices.length;k++){
     const a=indices[k],b=indices[k%3===2?k-2:k+1]
-    if(offset[a]>0||offset[b]<=0)continue
+    if(!(offset[a]<=0&&offset[b]>0))continue
     const key=Math.floor(p[3*a]*2)+','+Math.floor(p[3*a+2]*2)
     if(sectors.has(key))continue
     sectors.add(key)
@@ -355,7 +425,7 @@ export function fixedSurface({positions:p,indices},spec,grid) {
     supports.push({base:null,x:sample(0,h),y:sample(1,h),z:sample(2,h)})
   }
   const footprint=hull(points)
-  return {id:spec.id,footprint,supports,collision:{min,max},bottom:min[1],top:max[1],
+  return {...(isPatch(grid)?{coverage:patchCoverage(grid,footprint)}:{}),id:spec.id,footprint,supports,collision:{min,max},bottom:min[1],top:max[1],
     growth:growthFaces(p,indices,grid),
     ...(spec.mask?{mask:{footprint,depth:spec.embed??.1,apron:spec.apron??.35}}:{})}
 }

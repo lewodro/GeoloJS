@@ -267,7 +267,8 @@ function honeycomb(d,pockets,x,y,z) {
 // The first pass finds centres that fit inside stone. The second keeps
 // the volume they cover. The same offsets and penalties in reverse make
 // this an opening, so it never fills a fracture or a protected hollow.
-export function weatherLattice(values,{nx,ny,nz,cell,originZ},cut) {
+// `crisp` rocks lose unsupported ribbons only. Their blocky ledges stay.
+export function weatherLattice(values,{nx,ny,nz,cell,originZ},cut,crisp=false) {
   const plane=nx*ny,band=cell*1.14
   const support=new Float32Array(values.length),opened=new Float32Array(values.length)
   const diagonal=Math.max(0,Math.SQRT2*cell-.097),axial=Math.max(0,cell-.097)
@@ -298,11 +299,12 @@ export function weatherLattice(values,{nx,ny,nz,cell,originZ},cut) {
   // grazes a corner. Thin ribbons lose the full unsupported volume.
   for(let k=0;k<opened.length;k++){
     const delta=opened[k]-values[k]
-    opened[k]=values[k]+delta*(.51+.49*ramp(.04*cell,.33*cell,delta))
+    opened[k]=values[k]+delta*(crisp?ramp(.25*cell,.7*cell,delta):.51+.49*ramp(.04*cell,.33*cell,delta))
   }
   // Ease the voxel-sized steps only. Apply the artificial section last
   // so its flat back and the geological surface meet in a clean rim.
-  for(let z=1;z<nz-1;z++)for(let k=z*plane,end=k+plane;k<end;k++) {
+  if(crisp)values.set(opened)
+  else for(let z=1;z<nz-1;z++)for(let k=z*plane,end=k+plane;k<end;k++) {
     const avg=(opened[k-1]+opened[k+1]+opened[k-nx]+opened[k+nx]+opened[k-plane]+opened[k+plane])/6
     const d=opened[k]
     values[k]=d+(avg-d)*(avg>d?.41:.175)
@@ -404,7 +406,11 @@ export function gohrischField(seed,noise,form) {
           -.206*ridge(X+.39,.69)*ridge(Y-1.78,.53)
           -.29*ridge(Y-2.54,.8)*ramp(.38,1.63,x)+.19*sweep*sweep
           -.11*cheek*(ramp(1.8,1.86,level)+ramp(2.45,2.51,level))
-          +.059*Math.sin(3.2*X+1.48*Y)+.027*Math.sin(9.4*Y+3.46*X)
+          +.03*Math.sin(3.2*X+1.48*Y)+.015*Math.sin(9.4*Y+3.46*X)
+        // Banks of unequal strength retreat as blocks. Each riser is
+        // short, so the face steps at a bedding plane instead of swelling.
+        front+=.086*(ramp(.96,1.02,level)-ramp(1.5,1.56,level))-.075*(ramp(2.02,2.08,level)-ramp(2.3,2.36,level))
+          +.09*(ramp(3.06,3.12,level)-ramp(3.49,3.55,level))-.07*ramp(3.83,3.89,level)
         side=Math.abs(X+.104*z+.037*y)-1.81+.19*ramp(2.59,4.35,y)
           +.153*ridge(y-2.52,.71)+.082*z+.061*Math.sin(2.88*z+1.74*Y)
         const trunk=smax(side,z-front,.26)
@@ -436,7 +442,7 @@ export function gohrischField(seed,noise,form) {
         d=smax(smax(side,z-front,.13),back,.243)
         d=smax(d,top,.1)
       }
-      d+=(alcove?.088:.063)*broad+.052*pore+.016*noise.fbm3(x*8.9,y*10.1,z*9.41,1)
+      d+=(alcove?.056:.063)*broad+.052*pore+.016*noise.fbm3(x*8.9,y*10.1,z*9.41,1)
       if(z>-.96&&c.pockets.length) {
         // A sound wall remains between a hollow and the end of the bank.
         const hollow=honeycomb(d,c.pockets,X,Y,Z)

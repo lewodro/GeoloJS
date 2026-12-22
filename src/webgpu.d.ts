@@ -1,4 +1,4 @@
-import type {MeshStandardNodeMaterial,Texture} from 'three/webgpu'
+import type {MeshStandardNodeMaterial,Node,Texture} from 'three/webgpu'
 import type {Rock} from './index.js'
 export function weatherTexture(size?:number,seed?:number):Texture
 export function laminaTexture(size?:number,seed?:number):Texture
@@ -17,6 +17,10 @@ export interface StoneMaterialOptions {
   erosion?:(({heightMap:Texture;normalMap:Texture}|{normalHeight:Texture})&
     {tile?:number;strength?:number;stochastic?:boolean})|null
   waterline?:number|null
+  /** Signed metres above water: the vertex attribute, or your own TSL float node. */
+  waterDistance?:boolean|Node<'float'>|null
+  /** Metres added to the water level. Use a uniform node to animate it. */
+  waterStage?:number|Node<'float'>
   moss?:number
   occlusion?:boolean
   joints?:boolean

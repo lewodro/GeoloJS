@@ -1,4 +1,5 @@
-import { stream } from './geology.js';
+import { lithologies, stream } from './geology.js';
+import { drumPiece } from './formations/index.js';
 import { fragment } from './fragment.js'
 import { cleavageHull } from './cleavage.js'
 
@@ -15,7 +16,7 @@ const BASE_FACES = [
   [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]
 ];
 const KINDS = new Set(['field', 'boulder', 'slab', 'talus', 'pebble', 'chip', 'menhir', 'capstone']);
-const ROCKS = new Set(['limestone', 'sandstone', 'gohrisch', 'granite']);
+const ROCKS = new Set(Object.keys(lithologies));
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -224,6 +225,10 @@ export function piece({
 } = {}) {
   if (!Array.isArray(size) || size.length !== 3 || size.some((v) => !Number.isFinite(v) || v <= 0)) {
     throw new TypeError('size must contain three positive finite dimensions');
+  }
+  if (kind === 'drum') {
+    if (!ROCKS.has(rock)) throw new RangeError(`Unsupported rock: ${rock}`);
+    return drumPiece({ id: id ?? 'stone', seed, size, lod });
   }
   if (!KINDS.has(kind)) throw new RangeError(`Unsupported stone kind: ${kind}`);
   if (!ROCKS.has(rock)) throw new RangeError(`Unsupported rock: ${rock}`);

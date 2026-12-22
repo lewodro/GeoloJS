@@ -4,7 +4,7 @@
 const next=k=>k%3===2?k-2:k+1
 const prev=k=>k%3===0?k+2:k-1
 
-export function weatherEdges({positions:p,indices:i},cell,cut,bounds) {
+export function weatherEdges({positions:p,indices:i},cell,cut,bounds,locked=[]) {
   const count=p.length/3,head=new Int32Array(count).fill(-1),link=new Int32Array(i.length)
   const normal=new Float32Array(i.length),pressure=new Float32Array(count)
   const travel=new Float32Array(count)
@@ -13,6 +13,9 @@ export function weatherEdges({positions:p,indices:i},cell,cut,bounds) {
     for(let d=0;d<3;d++)if(p[3*v+d]===bounds.min[d]||p[3*v+d]===bounds.max[d])travel[v]=Infinity
     if(cut&&p[3*v+2]<1e-6)travel[v]=Infinity
   }
+
+  // Both sides of a fracture share these coordinates.
+  for(const v of locked)travel[v]=Infinity
 
   // Check each move against the current positions of the other two
   // corners. Reject a fold-over or a collapse to a near-zero area.

@@ -8,21 +8,31 @@ import {planLandscaping} from '../src/landscaping-planner.js'
 import {makePlan,setting} from './world.js'
 import {mossCover} from './moss.js'
 import {prepareAggregate} from './ground.js'
+import {cases,cabinetPlan,cabinetStage} from './cabinet.js'
+import {formations} from '../src/index.js'
 
 const $=q=>document.querySelector(q),params=new URLSearchParams(location.search)
-const state={view:'outcrop',form:'wall',rock:'sandstone',lod:'near',slope:'real',seed:42,environment:'graybox',profile:'game'}
+const state={view:'cabinet',kind:'basalt',variant:'organ',process:.45,form:'wall',rock:'sandstone',lod:'near',slope:'real',seed:42,environment:'graybox',profile:'game'}
 const views={
+  cabinet:['CABINET OF CURIOSITIES','',[0,2,12],[0,2,0]],
   outcrop:['01 / STRATIGRAPHY','Bedded cliff, fresh falls and river gravel',[-5.51,1.84,11.06],[-.59,1.54,1.36]],
   cut:['02 / CROSS SECTION','Vertical section through the rock at z = 0 m',[-7.46,3.54,-11.93],[0,1.45,.1]],
   stones:['03 / SPECIMENS','Standing stone, capstone, slab and river cobble',[2.33,2.96,7.99],[-.36,.93,.22]],
   field:['04 / FIELD EDGE','Six runs with a clear farm entrance',[-16,22,33],[-2.25,1,-6]]
 }
 const names={sandstone:'Red sandstone',gohrisch:'Gohrisch sandstone',limestone:'Limestone',granite:'Granite'}
+// Links from earlier versions name a rock or form without a view.
+if(!params.has('view')&&['rock','form','slope','legacy','environment'].some(k=>params.has(k)))state.view='outcrop'
 for(const [key,allowed] of Object.entries({view:Object.keys(views),rock:Object.keys(names),form:['wall','pillar','shelf','alcove'],environment:['graybox','woodland'],
   profile:['game','full'],lod:['near','mid','far'],slope:['real','steep','level','reverse']})) {
   const value=params.get(key)
   if(allowed.includes(value))state[key]=value
 }
+if(Object.hasOwn(cases,params.get('kind')))state.kind=params.get('kind')
+state.variant=Object.keys(cases[state.kind].forms)[0]
+if(Object.hasOwn(cases[state.kind].forms,params.get('variant')))state.variant=params.get('variant')
+state.process=formations[state.kind].value
+if(params.has('process')&&+params.get('process')>=0&&+params.get('process')<=1)state.process=+params.get('process')
 if(params.has('seed')&&Number.isSafeInteger(+params.get('seed')))state.seed=+params.get('seed')
 if(state.form==='alcove'&&!params.has('rock'))state.rock='gohrisch'
 if(params.has('legacy')&&state.rock==='gohrisch')state.rock='sandstone'
@@ -106,7 +116,7 @@ function draw(time) {
   }
   // Keep the inspection volume clear when the framing has to move back
   // on a narrow screen, or the user dollies out to see the entire cut.
-  if(scene.fog?.isFog&&state.view!=='outcrop') {
+  if(scene.fog?.isFog&&!['outcrop','cabinet'].includes(state.view)) {
     const span=camera.position.distanceTo(controls.target)
     scene.fog.near=span+.54
     scene.fog.far=span+(state.view==='cut'?10:7)
@@ -133,7 +143,8 @@ function turnSection() {
 $('#turn').onclick=turnSection
 function reset() {
   stop()
-  const [,,eye,target]=views[state.view]
+  const place=cases[state.kind].forms[state.variant]
+  const [,,eye,target]=state.view==='cabinet'?[,,place.eye,place.aim]:views[state.view]
   camera.fov=camera.aspect<1.1&&state.view==='field'?45:36
   controls.maxDistance=state.view==='field'?95:70
   camera.updateProjectionMatrix()
@@ -167,6 +178,8 @@ function reset() {
     controls.target.set(-1.86,1.5,-.4)
   }else if(camera.aspect<1.28&&['stones','cut'].includes(state.view)){
     camera.position.sub(controls.target).multiplyScalar(Math.min(3.7,1.38/camera.aspect)).add(controls.target)
+  }else if(camera.aspect<1.28&&state.view==='cabinet'){
+    camera.position.sub(controls.target).multiplyScalar(Math.min(3.2,1.5/camera.aspect)).add(controls.target)
   }else if(camera.aspect<1.28) camera.position.sub(controls.target).multiplyScalar(Math.min(2.2,1.28/camera.aspect)).add(controls.target)
   controls.update()
   invalidate()
@@ -208,7 +221,7 @@ async function packSurface(normal,scalar,channel,anisotropy) {
   return tex
 }
 function loadMaps(rock) {
-  const source=rock==='gohrisch'?'sandstone':rock
+  const source={gohrisch:'sandstone',basalt:'granite',concretion:'limestone',badland:'limestone',karst:'limestone'}[rock]??rock
   const files=scans&&source==='sandstone'?['diff','nor_gl','rough'].map(type=>'rock_face_'+type+'_1k.jpg'):
     ['albedo','normal-opengl','roughness'].map(type=>source+'-'+type+'.webp')
   if(rock==='gohrisch')sandstoneRelief??=sandstonePoreTexture(768)
@@ -227,21 +240,22 @@ function loadMaps(rock) {
 }
 async function material(rock) {
   if(params.has('raw'))return new T.MeshStandardMaterial({vertexColors:true,roughness:.92})
-  const wild=state.view==='outcrop'
+  const wild=state.view==='outcrop',cabinet=state.view==='cabinet'
   const occlusion=state.view!=='field'&&!params.has('legacy')
-  const sourceCoordinates=(wild||state.view==='stones'||(state.view==='cut'&&state.rock==='sandstone'&&state.form==='wall'))&&!params.has('legacy')
+  const sourceCoordinates=(wild||cabinet||state.view==='stones'||(state.view==='cut'&&state.rock==='sandstone'&&state.form==='wall'))&&!params.has('legacy')
   const sandstone=rock==='sandstone'||rock==='gohrisch'
   const formation=sandstone&&(wild||state.view==='cut')?state.form:'wall'
-  const key=rock+'/'+wild+'/'+occlusion+'/'+sourceCoordinates+'/'+formation
+  const waterline=cabinet?cases[state.kind].forms[state.variant].water??null:wild?-.09:null
+  const key=rock+'/'+wild+'/'+waterline+'/'+cabinet+'/'+occlusion+'/'+sourceCoordinates+'/'+formation
   if(!materials.has(key)) materials.set(key,(async()=>{
     const [map,normalRoughness,normalHeight]=await loadMaps(rock)
-    const erosion=normalHeight?{normalHeight,tile:rock==='gohrisch'?.72:1,strength:rock==='granite'?.65:rock==='gohrisch'?1.14:.89,
+    const erosion=normalHeight?{normalHeight,tile:rock==='gohrisch'?.72:1,strength:{granite:.65,basalt:.5,concretion:.34,badland:.62,karst:.5}[rock]??(rock==='gohrisch'?1.14:.89),
       stochastic:occlusion&&params.has('stochastic')}:null
     if(rock==='sandstone')laminae??=laminaTexture()
-    return stoneMaterial(rock,{map,normalRoughness,weather,erosion,waterline:wild?-.09:null,
+    return stoneMaterial(rock,{strength:cabinet?{basalt:.4,karst:.35}[rock]??.55:.87,map,normalRoughness,weather,erosion,waterline,
       tile:scans&&sandstone?2.38:undefined,faceScan:scans&&sandstone,
-      moss:wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
-      joints:occlusion&&(formation==='wall'||rock==='gohrisch'),formation,laminae:rock==='sandstone'?laminae:null})
+      moss:cabinet?({basalt:.52,karst:.3,concretion:.5}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
+      joints:occlusion&&!cabinet&&(formation==='wall'||rock==='gohrisch'),formation,laminae:rock==='sandstone'?laminae:null})
   })())
   return materials.get(key)
 }
@@ -271,6 +285,11 @@ async function build(home=false) {
   section=null
   $('#refit').hidden=true
   stats.textContent='Building '+lod+'…'
+  const cabinet=view==='cabinet'
+  document.body.classList.toggle('cabinet',cabinet)
+  $('#kinds').hidden=$('#variant').hidden=$('#process').hidden=$('#export').hidden=!cabinet
+  $('#palette').hidden=cabinet
+  if(cabinet)labels()
   $('#slope').hidden=view!=='field'
   $('#environment').hidden=view!=='outcrop'
   $('#environment').value=environment
@@ -286,20 +305,20 @@ async function build(home=false) {
   }
   $('#form').hidden=(!elbe&&rock!=='sandstone')||!['outcrop','cut'].includes(view)||params.has('legacy')
   $('#form').value=state.form
-  for(const key of ['view','rock']) for(const el of document.querySelectorAll('[data-'+key+']'))
+  for(const key of ['view','rock','kind']) for(const el of document.querySelectorAll('[data-'+key+']'))
     el.setAttribute('aria-pressed',el.dataset[key]===state[key])
   $('#seed').textContent='Seed '+state.seed+' ↻'
   $('#lod').value=lod;$('#slope').value=state.slope
-  const mat=material(rock)
+  const mat=material(cabinet?formations[state.kind].rock:rock)
   const gravel=view==='outcrop'?prepareAggregate(rock):null
   const game=['outcrop','cut'].includes(view)&&state.profile==='game'
   const tiers=!game&&home&&['outcrop','cut'].includes(view)&&lod!=='far'&&!params.has('legacy')?['far',lod]:[lod]
   for(const tier of tiers) {
-    const plan=makePlan({...state,lod:tier})
+    const plan=cabinet?cabinetPlan(state):makePlan({...state,lod:tier})
     if(plan.cliff&&params.has('dense'))plan.cliff.targetTriangles=0
-    plan.joints=view!=='field'&&!params.has('legacy')&&!params.has('raw')&&
+    plan.joints=!cabinet&&view!=='field'&&!params.has('legacy')&&!params.has('raw')&&
       (rock!=='sandstone'||view==='stones'||state.form==='wall')
-    if(view!=='field')plan.occlusion={groundY:view==='outcrop'?-.15:0,resolution:game?192:tier==='far'?192:256,radius:.84,directions:game?10:tier==='near'?15:tier==='mid'?11:8}
+    if(view!=='field'&&!cabinet)plan.occlusion={groundY:view==='outcrop'?-.15:0,resolution:game?192:tier==='far'?192:256,radius:.84,directions:game?10:tier==='near'?15:tier==='mid'?11:8}
     const t=performance.now()
     const [result,surface,aggregate]=await Promise.all([params.has('legacy')?legacy():worker.build({...plan,revision:token}),mat,gravel])
     if(!result||token!==revision)return
@@ -312,7 +331,7 @@ async function build(home=false) {
       const {visibility,normals,ranges}=result.cells[0]
       for(let j=0;j<ranges[0].vertices;j++)visibility[j]=.5+.5*normals[3*j+1]
     }
-    const next=setting(plan,view,result,weather,aggregate,camera,environment)
+    const next=cabinet?cabinetStage(plan,state,weather):setting(plan,view,result,weather,aggregate,camera,environment)
     if(view==='outcrop'&&!elbe&&!game&&!params.has('debug')&&!params.has('raw')&&!params.has('flatMoss')) {
       const moss=mossCover(plan,result,weather)
       if(moss){moss.layers.set(1);next.add(moss)}
@@ -338,7 +357,7 @@ async function build(home=false) {
       next.add(m)
     }
     const field=view==='field'
-    const range=field?25:view==='stones'?4.2:9
+    const range=cabinet?7.4:field?25:view==='stones'?4.2:9
     Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,near:.1,far:90})
     sun.shadow.camera.updateProjectionMatrix()
     sun.shadow.needsUpdate=true
@@ -358,7 +377,15 @@ async function build(home=false) {
     rim.intensity=soft?.78:1.42
     scene.fog=view==='outcrop'?new T.Fog(0x9aaca1,camera.aspect<1.1?20:11.83,39):field?new T.FogExp2(0xd2d8ca,.005):new T.Fog(0x282e2d,view==='cut'?14:8.46,view==='cut'?23:15)
     scene.background.set(view==='outcrop'?0xdce9ef:studio?0x282e2d:0x333e39)
-    rim.visible=stage
+    if(cabinet) {
+      // Low raking light reads the relief. The cool rim separates dark
+      // basalt from the horizon.
+      sun.position.set(-9.8,8.1,6.9);sun.intensity=3.9
+      rim.position.set(7.2,5.1,-7.4);rim.intensity=state.kind==='basalt'?2.6:1.5
+      skyLight.intensity=1.95;skyLight.color.set(0xd6e4f5);skyLight.groundColor.set(0x9b948d)
+    }
+    rim.visible=stage||cabinet
+    if(cabinet){scene.fog=null;scene.background.set(0x8d9aa4)}
     if(stage){
       scene.fog=new T.Fog(0x84919b,camera.aspect<1.1?20:12.1,38)
       scene.background.set(0xa6b6bf)
@@ -367,9 +394,9 @@ async function build(home=false) {
     world=next;scene.add(next)
     if(home&&tier===tiers[0])reset()
     $('#eyebrow').textContent=views[view][0]
-    $('h1').textContent=names[rock]
+    if(!cabinet)$('h1').textContent=names[rock]
     const captions={shelf:'Thin beds and a projecting ledge',pillar:'An isolated pillar split by steep joints'}
-    $('#caption').textContent=slice?'Slide the slab along the exposed cut':view!=='outcrop'?views[view][1]:
+    if(!cabinet)$('#caption').textContent=slice?'Slide the slab along the exposed cut':view!=='outcrop'?views[view][1]:
       elbe?(state.form==='alcove'?'A sheltered alcove with honeycomb weathering':'Dark ledges and pale, undercut beds'):
       rock==='sandstone'?captions[state.form]??views[view][1]:'Jointed rock, fresh falls and river gravel'
     const {drawCalls}=result.metrics,triangles=result.metrics.triangles-hidden
@@ -382,6 +409,57 @@ async function build(home=false) {
       canvas.dataset.rockTriangles=triangles
     }
   }
+}
+function labels() {
+  const entry=cases[state.kind],place=entry.forms[state.variant]
+  $('h1').textContent=place.title
+  $('#caption').textContent=place.note
+  $('#eyebrow').textContent=place.place
+  const select=$('#variant')
+  select.replaceChildren(...Object.entries(entry.forms).map(([value,{label}])=>new Option(label,value)))
+  select.value=state.variant
+  const [name,low,input,high]=$('#process').children
+  const title=place.process??entry.process,ends=place.ends??entry.ends
+  name.textContent=title;low.textContent=ends[0];high.textContent=ends[1]
+  input.value=state.process;input.setAttribute('aria-label',title)
+}
+// Dragging queues one rebuild at a time. The latest value always wins.
+let running=false,waiting=false
+async function rebuild() {
+  if(running){waiting=true;return}
+  running=true
+  try {do{waiting=false;await build()}while(waiting)}
+  catch(e){fail(e)}
+  finally{running=false}
+}
+$('#process input').addEventListener('input',e=>{state.process=+e.target.value;rebuild()})
+function show(kind,variant) {
+  stop()
+  if(kind!==state.kind)state.process=formations[kind].value
+  state.kind=kind;state.variant=variant??Object.keys(cases[kind].forms)[0]
+  build(true).catch(fail)
+}
+for(const b of document.querySelectorAll('[data-kind]'))b.onclick=()=>show(b.dataset.kind)
+$('#variant').onchange=e=>show(state.kind,e.target.value)
+$('#export').onclick=async()=>{
+  try {
+    const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js')
+    const group=new T.Group()
+    for(const m of world.children)if(m.userData.ranges) {
+      const g=new T.BufferGeometry()
+      for(const name of ['position','normal','color'])g.setAttribute(name,m.geometry.getAttribute(name))
+      g.setIndex(m.geometry.index)
+      const part=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.9}))
+      part.name=m.name;group.add(part)
+    }
+    group.name='GeoloJS '+state.kind+' '+state.variant
+    const data=await new GLTFExporter().parseAsync(group,{binary:true})
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}))
+    link.download=['geolojs',state.kind,state.variant,state.seed,state.lod].join('-')+'.glb'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),4000)
+  }catch(e){fail(e)}
 }
 function fail(e){stats.textContent=e.message;console.error(e)}
 function select(key,value) {

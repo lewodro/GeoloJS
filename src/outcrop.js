@@ -43,6 +43,8 @@ const LODS = {
 // in the less exposed interior. Each stack has its own joint heights.
 function createOutcropField(rock,seed,cut,noise,formation) {
   if(rock==='gohrisch')return gohrischField(seed,noise,formation)
+  // Weathering works on the uncut body and saws the section afterwards.
+  if(rock==='sandstone')return makeBanks(rock,seed,noise,false,formation)
   if(rock!=='granite')return makeBanks(rock,seed,noise,cut,formation)
   const form=stream(seed,'granite','corestones'),fracture=stream(seed,'granite','joints')
   const stacks=[
@@ -141,7 +143,7 @@ function bedrock(indices,count) {
   return active
 }
 
-function extract(field, grid, smoothIterations,peak,cut,release) {
+function extract(field, grid, smoothIterations,peak,cut,release,weathered) {
   const { nx, ny, nz, originX, originY, originZ, cell } = grid;
   const values = new Float32Array(nx * ny * nz);
   const partition=release?fracturePartition(new Float32Array(values.length)):null
@@ -169,7 +171,7 @@ function extract(field, grid, smoothIterations,peak,cut,release) {
     }
   }
 
-  if(field.rounded)weatherLattice(values,grid,cut)
+  if(field.rounded||weathered)weatherLattice(values,grid,cut,!field.rounded)
   const raw = marchingTetrahedra({ ...grid, values, partition });
   raw.indices=bedrock(raw.indices,raw.positions.length/3)
   if(partition&&!partition.loose.length)throw RangeError('Fracture misses the sampled rock')
@@ -322,7 +324,7 @@ function breakRim(mesh) {
   return Uint32Array.from(border)
 }
 
-function refitPatch(slab,wall,target,cut) {
+function refitPatch(slab,wall,target,cut,reach) {
   const {positions:p,indices:i,seam,wallSeam}=slab
   const mapped=new Int32Array(p.length/3).fill(-1)
   const used=new Map(),vertices=[],faces=[]
@@ -348,6 +350,7 @@ function refitPatch(slab,wall,target,cut) {
   }
   const locked=Uint32Array.from(left)
   const fall=decimate(Float32Array.from(vertices),Uint32Array.from(faces),target,{locked,sparse:true,cut})
+  if(reach)weatherEdges(fall,reach,cut,boundsOf(fall.positions),Array.from(locked,v=>fall.remap[v]))
   const audit=auditMesh(fall.positions,fall.indices)
   if(audit.boundaryEdges||audit.windingConflicts||audit.degenerateTriangles||audit.signedVolume<=0)return null
   return {positions:fall.positions,indices:fall.indices,bounds:boundsOf(fall.positions),audit,
@@ -381,7 +384,7 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
     const grid=makeGrid(cell,isCut,form,rock)
     grid.originX+=shift*cell
     grid.originY-=shift*cell*.59
-    mesh=extract(field,grid,isCut?0:tier.smoothIterations,peak,isCut,release)
+    mesh=extract(field,grid,isCut?0:tier.smoothIterations,peak,isCut,release,rock==='sandstone')
     // Both audits refer to their own final, compact Float32 vertex domain.
     // Keep metadata attached to each body even when one side is simplified.
     mesh.audit=auditMesh(mesh.positions,mesh.indices)
@@ -407,13 +410,17 @@ export function outcrop({ rock = 'sandstone', seed = 42, lod = 'near', cut = fal
         priority:elbe?facePriority(mesh.positions):null}):
       reduceWall(mesh.positions,mesh.indices,targetTriangles,{cut:isCut,locked:mesh.detached?.bounds})
     if(reduced.indices.length<mesh.indices.length) {
-      if(elbe&&!mesh.detached)weatherEdges(reduced,cell,isCut,boundsOf(reduced.positions))
+      const slab=mesh.detached
+      // Large distant triangles lose more volume per move. Shorten the
+      // reach so the outline does not shrink between tiers.
+      const reach=elbe?cell:cell*[1,.9,isCut?0:.2][level]
+      if(elbe&&!slab||rock==='sandstone'&&(!slab||reduced.remap))
+        weatherEdges(reduced,reach,isCut,boundsOf(reduced.positions),slab?Array.from(slab.wallSeam,v=>reduced.remap[v]).filter(v=>v>=0):[])
       const audit=auditMesh(reduced.positions,reduced.indices)
       if(!audit.boundaryEdges&&!audit.degenerateTriangles&&!audit.windingConflicts&&audit.signedVolume>0) {
-        const slab=mesh.detached
         let accept=true
         if(paired){
-          const fitted=refitPatch(slab,reduced,[780,420,210][level],isCut)
+          const fitted=refitPatch(slab,reduced,[780,420,210][level],isCut,rock==='sandstone'?reach:0)
           if(fitted)mesh.detached=fitted
           else accept=false
         }else if(slab&&reduced.remap) {

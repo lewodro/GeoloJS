@@ -10,18 +10,25 @@
 <canvas aria-label="Interactive rock study. Drag to orbit and scroll to zoom."></canvas>
 <header>
 <div class="brand"><svg width="35" height="31" viewBox="0 0 35 31" fill="currentColor" aria-hidden="true"><path d="M1 18 13 3 26 1 32 9 19 10Z M1 21 20 13 32 12 34 17 20 19 4 26Z M5 29 21 22 34 20 30 27 17 30Z"/></svg>GeoloJS</div>
-<nav aria-label="Study"><button data-view="outcrop" aria-pressed="true">Outcrop</button><button data-view="cut">Section</button><button data-view="stones">Specimens</button><button data-view="field">Field edge</button></nav>
+<nav aria-label="Study"><button data-view="cabinet" aria-pressed="true">Cabinet</button><button data-view="outcrop">Outcrop</button><button data-view="cut">Section</button><button data-view="stones">Specimens</button><button data-view="field">Field edge</button></nav>
 <div class="links"><select id="environment" aria-label="Surroundings"><option value="graybox">Graybox</option><option value="woodland">Woodland</option></select><a href="https://github.com/maxliebscher/GeoloJS" aria-label="GeoloJS on GitHub">GitHub ↗</a></div>
 </header>
 <main>
-<section id="title"><small id="eyebrow">01 / STRATIGRAPHY</small><h1>Red sandstone</h1>
-<p id="caption">Bedded cliff, fresh falls and river gravel</p>
+<section id="title"><small id="eyebrow">CABINET OF CURIOSITIES</small><h1>Organ pipes</h1>
+<p id="caption"></p>
+<label id="process" hidden><b></b><span></span><input type="range" min="0" max="1" step=".01" value=".45"><span></span></label>
 <label id="refit" hidden>Refit <input id="separation" aria-label="Separate the fractured slab" type="range" min="0" max="100" step="1" value="74"> Pull out</label>
 </section>
 <div id="camera"><button id="reset" title="Reset camera" aria-label="Reset camera">⌖</button><button id="move" title="Camera traverse" aria-label="Camera traverse">▷</button><button id="turn" hidden title="Turn between the cut and the outer face" aria-label="Turn section around">⇄</button></div>
 </main>
 <footer>
-<div id="palette" role="group" aria-label="Rock">
+<div id="kinds" class="palette" role="group" aria-label="Formation" hidden>
+<button data-kind="basalt"><i></i>Basalt</button>
+<button data-kind="concretion"><i></i>Concretions</button>
+<button data-kind="hoodoo"><i></i>Hoodoos</button>
+<button data-kind="tsingy"><i></i>Tsingy</button>
+</div>
+<div id="palette" class="palette" role="group" aria-label="Rock">
 <button data-rock="sandstone" aria-pressed="true"><i></i>Sandstone</button>
 <button data-rock="gohrisch"><i></i>Gohrisch</button>
 <button data-rock="limestone"><i></i>Limestone</button>
@@ -30,9 +37,11 @@
 <div class="controls">
 <select id="profile" aria-label="Geometry budget"><option value="game">Game</option><option value="full">Full</option></select>
 <select id="form" aria-label="Sandstone formation"><option value="wall">Wall</option><option value="shelf">Shelf</option><option value="pillar">Pillar</option><option value="alcove" hidden>Alcove</option></select>
+<select id="variant" aria-label="Form" hidden></select>
 <select id="slope" aria-label="Slope" hidden><option value="real">Survey</option><option value="level">Level</option><option value="steep">Steep +</option><option value="reverse">Steep −</option></select>
 <select id="lod" aria-label="Detail"><option value="near">Near</option><option value="mid">Mid</option><option value="far">Far</option></select>
 <button id="seed" title="Change seed">Seed 42 ↻</button>
+<button id="export" hidden title="Export this formation as a GLB with vertex colors">GLB ↓</button>
 </div>
 <div id="stats" aria-live="polite">Building preview…</div>
 </footer>

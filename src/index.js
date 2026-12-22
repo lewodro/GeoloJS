@@ -5,7 +5,11 @@ export {bakeOcclusion}
 import {outcrop} from './outcrop.js'
 import {finish,lithologies,stream} from './geology.js'
 import {elbeTraces} from './gohrisch.js'
-import {settle,fixedSurface} from './contact.js'
+import {settle,fixedSurface,heightAt,hull,isPatch,checkPatch} from './contact.js'
+import {formation} from './formations/index.js'
+import {waterDistance} from './water.js'
+export {formation,formations,processOf,columnWidth,tsingyCrest} from './formations/index.js'
+export {waterDistance}
 import {planSections,lining,excluded} from './plan.js'
 export {piece,outcrop}
 export * from './geology.js'
@@ -43,6 +47,7 @@ export function compile(input={}) {
   if(!['near','mid','far'].includes(lod)||!(cellSize>0)) throw RangeError('Invalid tier or cell size')
   for(const grid of new Set([terrain,...sections.map(s=>s.terrain)])) {
     if(!grid)continue
+    if(isPatch(grid)){checkPatch(grid);continue}
     const {origin,step,rows}=grid
     if(origin?.length!==2||!origin.every(Number.isFinite)||step?.length!==2||!step.every(x=>Number.isFinite(x)&&x>0)||
       !rows||rows.length<2||rows[0].length<2||!rows.every(r=>r.length===rows[0].length&&r.every(Number.isFinite))) throw RangeError('Invalid height grid')
@@ -64,6 +69,8 @@ export function compile(input={}) {
   function add(raw,info,spec) {
     const material=spec.rock??rock
     const key=[Math.floor((spec.x??0)/cellSize),Math.floor((spec.z??0)/cellSize),material].join(',')
+    // A uniform pigment matches loose debris to its parent formation.
+    if(spec.pigment&&!raw.pigment)raw.pigment=Float32Array.from(raw.positions,(_,k)=>spec.pigment[k%3])
     const part={...finish(raw,material,info.tint),id:info.id}
     if(input.occlusion) {
       part.age=spec.kind==='pebble'||spec.kind==='chip'?0:Math.min(1,Math.max(0,spec.age??.86))
@@ -73,6 +80,40 @@ export function compile(input={}) {
     objects.push({...info,material,cell:key})
     if(!groups.has(key)) groups.set(key,[])
     groups.get(key).push(part)
+  }
+  // Formations stand in bedrock by default. Concretions lie loose, and the
+  // contact solver seats them like any other stone.
+  for(const spec of input.formations??[]) {
+    const {id,x=0,z=0,yaw=0,embed=0}=spec
+    if(typeof id!=='string'||!id||seen.has(id))throw Error('Missing or duplicate formation id '+id)
+    if(![x,z,yaw,embed,spec.tilt??0,spec.roll??0].every(Number.isFinite))throw RangeError('Invalid transform for '+id)
+    seen.add(id)
+    const raw=formation({...spec,seed:spec.seed??seed,lod:tiers[Math.max(tiers.indexOf(lod),tiers.indexOf(spec.detailCap))]})
+    const p=raw.positions
+    let info
+    if(spec.loose??raw.kind==='concretion')info=settle(raw,{...spec,kind:'formation'},terrain,(spec.restOn??[]).map(k=>{
+      if(!placed.has(k))throw Error('Missing earlier support '+k)
+      return placed.get(k)
+    }))
+    else {
+      const c=Math.cos(yaw),s=Math.sin(yaw),y=heightAt(terrain,x,z)-embed
+      if(!Number.isFinite(y))throw RangeError('No terrain below '+id)
+      for(let j=0;j<p.length;j+=3) {
+        const a=p[j],b=p[j+2]
+        p[j]=x+c*a-s*b;p[j+1]+=y;p[j+2]=z+s*a+c*b
+      }
+      info=fixedSurface(raw,{...spec,id},terrain)
+    }
+    // One convex prism per column, tower or blade keeps passages open.
+    const colliders=raw.parts.map(part=>{
+      const points=[];let bottom=Infinity,top=-Infinity
+      for(let j=part.vertex;j<part.vertex+part.vertices;j++) {
+        points.push([p[3*j],p[3*j+2]])
+        bottom=Math.min(bottom,p[3*j+1]);top=Math.max(top,p[3*j+1])
+      }
+      return {footprint:hull(points),bottom,top}
+    })
+    add(raw,{...info,audit:raw.audit,colliders},{...spec,rock:raw.rock})
   }
   for(const spec of detached?[detached,...plan]:plan) {
     const {id,size=[1,.6,.8],x=0,z=0,restOn=[]}=spec
@@ -137,7 +178,7 @@ export function compile(input={}) {
   const cells=Array.from(groups,([key,parts])=>({key,material:parts[0].material,...batch(parts)}))
   let bytes=0,triangles=0
   for(const c of cells) {
-    if(input.joints&&c.material!=='granite') {
+    if(input.joints&&['sandstone','gohrisch','limestone'].includes(c.material)) {
       const s=cliff?.seed??seed
       const traces=c.material==='gohrisch'?elbeTraces:jointTraces
       c.joints=traces(c.rockPositions??c.positions,Number.isFinite(s)?Math.trunc(s):42,cliff?.form)
@@ -156,6 +197,10 @@ export function compile(input={}) {
         }
       }
       bytes+=c.visibility.byteLength+c.exposure.byteLength
+    }
+    if(input.water) {
+      c.waterDistance=waterDistance(c.positions,input.water)
+      bytes+=c.waterDistance.byteLength
     }
     triangles+=c.indices.length/3
     bytes+=c.indices.byteLength+c.positions.byteLength+c.normals.byteLength+c.colors.byteLength+(c.rockPositions?.byteLength??0)
@@ -176,7 +221,7 @@ export class Corridor {
     // side of the site must not invalidate an unrelated section.
     for(const section of input.sections??[]) {
       const {id}=section,terrain=section.terrain??input.terrain
-      const signature=JSON.stringify([input.lod,input.cellSize,input.metresPerPixel,input.occlusion,input.joints,localSamples(section,terrain)])
+      const signature=JSON.stringify([input.lod,input.cellSize,input.metresPerPixel,input.occlusion,input.joints,input.water,localSamples(section,terrain)])
       signatures.set(id,signature)
       if(!affected.has(id)&&this.signatures.get(id)===signature) continue
       if(!affected.has(id))changed.push(id)
@@ -192,8 +237,19 @@ export class Corridor {
   }
 }
 
+const versions=new WeakMap()
+let version=0
+function patchVersion({positions,indices}) {
+  return [positions,indices].map(a=>{
+    if(!versions.has(a))versions.set(a,++version)
+    return versions.get(a)
+  })
+}
+
 function localSamples(section,grid) {
   if(!grid)return null
+  // Patches are replaced as a whole. New arrays signal a terrain edit.
+  if(isPatch(grid))return patchVersion(grid)
   const {origin,step,rows}=grid
   const points=[...(section.area??section.line)]
   for(const s of section.lining?.stations??[]) points.push([s.toe[0],s.toe[2]],[s.crest[0],s.crest[2]])

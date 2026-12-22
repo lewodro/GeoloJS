@@ -11,7 +11,11 @@ export const lithologies = {
   sandstone: {color:[.301,.143,.098], roughness:.91, tile:1.2},
   gohrisch: {color:[.166,.152,.133], roughness:.94, tile:1.58},
   limestone: {color:[.394,.371,.307], roughness:.84, tile:1.1},
-  granite: {color:[.246,.235,.213], roughness:.83, tile:1.15}
+  granite: {color:[.246,.235,.213], roughness:.83, tile:1.15},
+  basalt: {color:[.096,.113,.137], roughness:.82, tile:1.3},
+  concretion: {color:[.262,.243,.207], roughness:.9, tile:1.1},
+  badland: {color:[.352,.262,.19], roughness:.95, tile:1.4},
+  karst: {color:[.226,.235,.238], roughness:.88, tile:1.2}
 }
 
 // Stable across ordering, streaming boundaries and changes to other channels.
@@ -29,6 +33,8 @@ export function stream(seed,id,channel) {
 export function grain(rock,x,y,z,h=rock==='gohrisch'?elbeBed(x,y,z):sediment(x,y,z)) {
   const fine=Math.sin(58*x+137*y+31*z)*Math.cos(111*z-41*x)
   if(rock==='gohrisch')return .97+.044*fine+.052*Math.sin(16*h+.61*Math.sin(7*x+4*z))
+  if(rock==='basalt') return 1+.05*fine
+  if(rock==='concretion'||rock==='badland'||rock==='karst') return .99+.035*fine
   if(rock==='granite') return 1+.056*fine+.09*Math.sin(x*2.7-z*2.1+y*.64)
   if(rock==='limestone') return .95+.065*Math.sin(11*h)+.07*fine
   const phase=(h+.125*Math.sin(h*3.13+.47))*2*Math.PI/.47
@@ -64,7 +70,9 @@ function mineral(x,h,z) {
   return [1+.15*pale+.083*oxide,1+.58*pale-.076*oxide,1+.72*pale-.083*oxide]
 }
 
-export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone',tint=1) {
+// `pigment` holds linear RGB factors per vertex. Formations use it for beds,
+// crack fillings and weathering that belong to one place on the body.
+export function finish({positions:p,indices:i,rockPositions:q=p,pigment},rock='sandstone',tint=1) {
   const normals=new Float32Array(p.length), colors=new Float32Array(p.length)
   const {color}=lithologies[rock]
   for(let f=0;f<i.length;f+=3) {
@@ -96,7 +104,7 @@ export function finish({positions:p,indices:i,rockPositions:q=p},rock='sandstone
     const bands=rock==='sandstone'?mineral(q[j],h,q[j+2]):rock==='gohrisch'?elbeMineral(q[j],h,q[j+2]):null
     for(let k=0;k<3;k++){
       normals[j+k]/=len
-      colors[j+k]=color[k]*base*(bands?bands[k]:1)
+      colors[j+k]=color[k]*base*(bands?bands[k]:1)*(pigment?pigment[j+k]:1)
     }
   }
   return {positions:p,indices:i,normals,colors,material:rock,...(p!==q?{rockPositions:q}:{})}

@@ -1,5 +1,5 @@
 import {chromium} from 'playwright'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const dir='output/playwright'
 await mkdir(dir,{recursive:true})
@@ -13,10 +13,14 @@ const url=server?'http://127.0.0.1:'+server.httpServer.address().port+'/':(proce
 const browser=await chromium.launch({headless:true,channel:'chromium',args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
 try{
   for(const mode of modes)await run(mode)
-} finally {
-  await browser.close()
-  await server?.close()
+} catch(error) {
+  console.error(error)
+  process.exitCode=1
 }
+// Headless Chromium can hang on shutdown after WebGPU work. The checks
+// are complete at this point, so do not wait for it indefinitely.
+await Promise.race([browser.close(),new Promise(r=>setTimeout(r,5000))])
+process.exit()
 
 async function run(mode){
   const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:1})
@@ -26,9 +30,10 @@ async function run(mode){
     if(['warning','error'].includes(m.type()))console.log(m.type(),m.text().slice(0,650))
     if(m.type()==='error'&&!m.text().includes('WebGL Device Lost'))errors.push(m.text())
   })
-  const startView=['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
-    mode==='gohrisch'?'&rock=gohrisch':''
-  await page.goto(url+'?qa&'+(mode==='gpu'?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
+  const gpu=mode==='gpu'||mode==='cabinet'
+  const startView=mode.startsWith('cabinet')?'':['bank','motion','portrait'].includes(mode)?'&view=field':mode==='section'?'&view=cut':
+    mode==='gohrisch'?'&rock=gohrisch':'&view=outcrop'
+  await page.goto(url+'?qa&'+(gpu?'':'gl')+(mode==='raw'?'&raw':'')+(mode==='closed-motion'?'&closed':'')+startView)
   async function ready(){
     await page.waitForSelector('canvas[data-ready]',{timeout:90000})
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))))
@@ -46,7 +51,7 @@ async function run(mode){
   async function shot(name){
     await ready()
     console.log(name,await page.locator('#stats').innerText(),await page.locator('canvas').getAttribute('data-draws'))
-    assert.equal(await page.locator('canvas').getAttribute('data-backend'),mode==='gpu'?'WebGPU':'WebGL 2')
+    assert.equal(await page.locator('canvas').getAttribute('data-backend'),gpu?'WebGPU':'WebGL 2')
     await page.screenshot({path:dir+'/'+name+'.jpg',quality:90})
   }
   await shot(mode)
@@ -65,7 +70,69 @@ async function run(mode){
     await ready()
     assert.equal(errors.length,0)
   }
-  if(mode==='section') {
+  if(mode.startsWith('cabinet')) {
+    const count=()=>page.locator('canvas').getAttribute('data-rock-triangles').then(Number)
+    const settled=async()=>{await page.waitForFunction(()=>canvasReady(),null,{timeout:60000});await ready()}
+    await page.evaluate(()=>{window.canvasReady=()=>{const c=document.querySelector('canvas');return c.dataset.ready&&/tris/.test(document.querySelector('#stats').textContent)}})
+    assert.equal(await page.locator('h1').innerText(),'Organ pipes')
+    // The slider changes the actual rock. Keys send several quick steps.
+    const slider=page.locator('#process input'),before=await count()
+    await slider.focus()
+    await slider.press('End');await slider.press('ArrowLeft');await slider.press('End')
+    await page.waitForFunction(n=>+document.querySelector('canvas').dataset.rockTriangles!==n,before,{timeout:60000})
+    await settled()
+    assert.equal(await page.evaluate(()=>study.state.process),1)
+    for(const kind of ['concretion','hoodoo','tsingy','basalt']) {
+      await page.click('[data-kind='+kind+']')
+      await settled()
+      assert.equal(await page.evaluate(()=>study.state.kind),kind)
+      const draws=await page.evaluate(()=>study.scene.children.at(-1).children.filter(m=>m.userData.ranges).length)
+      assert.equal(draws,1)
+      const near=await count()
+      await page.selectOption('#lod','far')
+      await page.waitForFunction(n=>+document.querySelector('canvas').dataset.rockTriangles<n*.5,near,{timeout:60000})
+      await settled()
+      await shot(mode+'-'+kind+'-far')
+      await page.selectOption('#lod','near')
+      await page.waitForFunction(n=>+document.querySelector('canvas').dataset.rockTriangles===n,near,{timeout:60000})
+      await settled()
+    }
+    console.log('PASS slider, four cases and tiers')
+    // The exported file is a real binary glTF with the visible triangles.
+    const [download]=await Promise.all([page.waitForEvent('download'),page.click('#export')])
+    assert.match(download.suggestedFilename(),/^geolojs-basalt-organ-42-near\.glb$/)
+    const glb=await readFile(await download.path())
+    assert.equal(glb.toString('ascii',0,4),'glTF')
+    assert.equal(glb.readUInt32LE(8),glb.length)
+    const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)))
+    assert.ok(gltf.meshes.length>0&&gltf.meshes[0].primitives[0].attributes.COLOR_0!==undefined)
+    console.log('PASS export '+(glb.length/1e6).toFixed(1)+' MB')
+    // Nothing renders while the scene rests.
+    const idle=await page.evaluate(async()=>{
+      const {renderer}=study,render=renderer.render
+      let n=0
+      await new Promise(r=>setTimeout(r,600))
+      renderer.render=(...a)=>{n++;return render.apply(renderer,a)}
+      await new Promise(r=>setTimeout(r,700))
+      renderer.render=render
+      return n
+    })
+    assert.ok(idle<=1,'static scenes do not redraw, saw '+idle)
+    await page.setViewportSize({width:390,height:844})
+    await shot(mode+'-phone')
+    const boxes=await page.evaluate(()=>['#kinds','#variant','#process','#seed','#export'].map(q=>{
+      const r=document.querySelector(q).getBoundingClientRect()
+      return {q,left:r.left,right:r.right,top:r.top,bottom:r.bottom}
+    }))
+    for(const b of boxes)assert.ok(b.right-b.left>20&&b.left>=0&&b.right<=390&&b.top>=0&&b.bottom<=844,b.q+' stays on a phone screen')
+    console.log('PASS idle and phone layout')
+    // Links from earlier releases still open the outcrop.
+    await page.setViewportSize({width:1280,height:800})
+    await page.goto(url+'?qa&rock=granite'+(gpu?'':'&gl'))
+    await ready()
+    assert.equal(await page.evaluate(()=>study.state.view),'outcrop')
+    assert.deepEqual(errors,[])
+  } else if(mode==='section') {
     const side=()=>page.evaluate(()=>study.camera.position.z-study.controls.target.z)
     const cutSide=await side()
     await page.click('#turn')

@@ -67,7 +67,7 @@ function rockDetail(uv,material) {
 // Same graph for WebGPU and Three's WebGL 2 fallback. Maps are caller-owned.
 export function stoneMaterial(rock,{
   map,normalMap,roughnessMap,normalRoughness,tile=lithologies[rock].tile,strength=.87,weather,erosion,laminae,formation='wall',faceScan=false,
-  waterline=null,moss=0,debug,occlusion=false,sourceCoordinates=false,joints=false
+  waterline=null,waterDistance=null,waterStage=0,moss=0,debug,occlusion=false,sourceCoordinates=false,joints=false
 }={}) {
   const mat=new MeshStandardNodeMaterial()
   const world=positionWorld,n=normalWorldGeometry.normalize()
@@ -80,6 +80,10 @@ export function stoneMaterial(rock,{
   const bedding=h.add(h.mul(3.1).add(p.x.mul(.79)).add(p.z.mul(.66)).sin().mul(.022))
     .add(p.x.mul(2.2).add(p.z.mul(1.41)).sin().mul(.014))
   const elbe=rock==='gohrisch'
+  // Bank and moisture read one signed height above the water. A stage node
+  // raises or lowers a whole stream without touching the geometry.
+  const above=waterDistance?(waterDistance===true?attribute('waterDistance','float'):waterDistance).sub(waterStage):
+    waterline===null?null:world.y.sub(waterline)
   const y=elbe?p.y.sub(p.x.mul(.045)).add(p.z.mul(.023))
     .add(p.x.mul(1.7).sub(p.z.mul(.51)).sin().mul(.037))
     .add(p.x.mul(3.9).add(p.z.mul(.93)).sin().mul(.011)):rock==='sandstone'?bedding:p.y
@@ -95,7 +99,8 @@ export function stoneMaterial(rock,{
     const modulation=elbe&&faceScan?vec3(albedo.r.mul(5.58).add(.368).clamp(.43,1.62)):
       faceScan?albedo.mul(vec3(4.77,8.48,11.67)).add(vec3(.396,.476,.58)).clamp(.32,2.12):rock==='sandstone'?
       mix(vec3(albedo.r.mul(1.25).add(.43)),albedo.mul(1.82).add(.36),.37):
-      rock==='granite'?albedo.mul(1.61).add(.37):albedo.mul(2.18).add(.17)
+      rock==='granite'?albedo.mul(1.61).add(.37):rock==='basalt'?vec3(albedo.g.mul(.9).add(.62)):
+      rock==='concretion'||rock==='badland'||rock==='karst'?vec3(albedo.g.mul(1.24).add(.49)):albedo.mul(2.18).add(.17)
     color=color.mul(modulation)
   }
   const visibility=occlusion?attribute('visibility','float'):float(1)
@@ -371,13 +376,56 @@ export function stoneMaterial(rock,{
       color=mix(color,color.mul(vec3(.98,.74,.57)),oxidation)
       bump=bump.add(vec3(-.085,1,.04).mul(veins.sub(.5).mul(.24)))
     }
-    if(waterline!==null){
-      wet=smoothstep(-.05,.26,world.y.sub(waterline).add(medium.r.sub(.5).mul(.16))).oneMinus()
+    if(rock==='basalt') {
+      // Each advance of a cooling crack leaves one band across the face.
+      // Fade the bands before they fall below the size of a pixel.
+      const side=smoothstep(.45,.85,stoneNormal.y.abs()).oneMinus()
+      const beat=p.y.add(medium.r.sub(.5).mul(.11)).add(large.r.sub(.5).mul(.21)).mul(2*Math.PI/.105)
+      const near=smoothstep(.012,.034,dFdx(p.y).abs().add(dFdy(p.y).abs())).oneMinus()
+      const chisel=side.mul(near).mul(smoothstep(.36,.68,medium.g.mul(.6).add(large.g.mul(.4))))
+      color=color.mul(beat.sin().mul(chisel).mul(.05).add(1))
+      bump=bump.add(vec3(0,1,0).mul(beat.cos()).mul(chisel).mul(.07))
+      const ochre=smoothstep(.55,.74,film.mul(.62).add(medium.g.mul(.38))).mul(age).mul(side)
+      color=mix(color,color.mul(vec3(1.55,1.2,.82)),ochre.mul(.18))
+      const bloom=smoothstep(.57,.72,large.g.mul(.5).add(medium.r.mul(.3)).add(small.g.mul(.2))).mul(age)
+      color=mix(color,color.mul(1.35).add(vec3(.046,.048,.046)),bloom.mul(.72))
+    }
+    if(rock==='concretion') {
+      // Vertex color marks the calcite. Its cleavage faces catch the light.
+      const spar=smoothstep(.34,.56,attribute('color','vec3').r)
+      const glint=smoothstep(.56,.82,small.b)
+      color=color.mul(mix(vec3(1),vec3(1.1,1.06,1).mul(glint.mul(.3).add(.88)),spar))
+      rough=mix(rough.add(.05),float(.42).sub(glint.mul(.16)),spar)
+      const grit=weatherAt(p.xz.add(p.y).mul(1.7)).b.sub(.5).mul(spar.oneMinus())
+      color=color.mul(grit.mul(.24).add(1))
+      bump=bump.add(vec3(small.g,small.b,small.r).sub(.5).mul(spar.mul(.5).add(.12)))
+    }
+    if(rock==='badland') {
+      // Thin partings and dried mud curtains over the broad vertex bands.
+      const lamina=weatherAt(vec2(p.x.add(p.z.mul(.63)).mul(.043),p.y.add(medium.r.sub(.5).mul(.06)).mul(1.13))).r.sub(.5)
+      const facing=stoneNormal.y.abs().oneMinus().clamp(0,1)
+      const curtain=weatherAt(vec2(p.x.sub(p.z.mul(.7)).mul(.93),p.y.mul(.061))).r.sub(.5)
+      color=color.mul(lamina.mul(facing).mul(.72).add(1)).mul(curtain.mul(facing).mul(.42).add(1))
+      bump=bump.add(vec3(0,1,0).mul(lamina).mul(facing).mul(.42)).add(vec3(1,0,-.7).mul(curtain).mul(facing).mul(.24))
+      rough=rough.add(.12)
+    }
+    if(rock==='karst') {
+      const facing=stoneNormal.y.abs().oneMinus().clamp(0,1)
+      const rill=weatherAt(vec2(p.x.add(p.z.mul(.81)).mul(1.31),p.y.mul(.092))).r.sub(.5)
+      const fine=weatherAt(vec2(p.x.mul(.77).sub(p.z).mul(2.9),p.y.mul(.17))).g.sub(.5)
+      color=color.mul(rill.mul(.62).add(fine.mul(.3)).mul(facing).add(1))
+      const film2=smoothstep(.43,.66,film.add(large.g.sub(.5).mul(.3))).mul(age)
+      color=mix(color,color.mul(vec3(.5,.54,.58)),film2.mul(.58))
+      color=color.mul(smoothstep(.6,.78,small.b.add(medium.b.sub(.5).mul(.5))).mul(-.32).add(1))
+      bump=bump.add(vec3(1,0,.81).mul(rill.mul(.34).add(fine.mul(.2))).mul(facing))
+    }
+    if(above!==null){
+      wet=smoothstep(-.05,.26,above.add(medium.r.sub(.5).mul(.16))).oneMinus()
       color=color.mul(wet.mul(-.42).add(1))
       rough=mix(rough,float(.23),wet)
     }
     const exposure=smoothstep(.18,.92,n.y)
-    const bank=waterline===null?float(0):smoothstep(.15,1.17,world.y.sub(waterline)).oneMinus()
+    const bank=above===null?float(0):smoothstep(.15,1.17,above).oneMinus()
     const source=variation.mul(.73).add(exposure.mul(.194)).add(visibility.oneMinus().mul(.071))
       .add(bank.mul(elbe?.064:.235)).add(large.g.sub(.5).mul(.31)).add(seep.mul(.045))
     const eroded=source.add(pores.mul(.1)).add(small.g.sub(.5).mul(.26))
@@ -388,7 +436,7 @@ export function stoneMaterial(rock,{
       matte=matte.mul(open.oneMinus().mul(.9).add(tread.mul(.2)).add(.28).min(1))
       crust=crust.mul(.72)
     }
-    const lichen=(elbe?vec3(.225,.227,.157):vec3(.44,.411,.283)).mul(small.g.mul(1.2).add(.47))
+    const lichen=(elbe?vec3(.225,.227,.157):rock==='basalt'?vec3(.27,.285,.262):rock==='karst'?vec3(.33,.33,.29):vec3(.44,.411,.283)).mul(small.g.mul(1.2).add(.47))
     color=mix(color,lichen,crust.mul(.43))
     const mossColor=mix(elbe?vec3(.018,.021,.009):vec3(.008,.015,.003),
       elbe?vec3(.115,.139,.058):vec3(.089,.136,.021),smoothstep(.24,.81,small.g.add(pores.mul(.44))))

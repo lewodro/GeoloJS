@@ -92,10 +92,18 @@ for(const profile of ['full','game'])for(const [level,lod] of ['near','mid','far
     if(!exposure[a]&&!exposure[b]&&!exposure[c])mates.add(oriented(a,c,b))
   }
   const count=mates.size
+  let ears=0
   for(let k=slab.start;k<slab.start+slab.count;k+=3) {
     const a=pairs.get(i[k]),b=pairs.get(i[k+1]),c=pairs.get(i[k+2])
-    if(a!==undefined&&b!==undefined&&c!==undefined)assert.ok(mates.delete(oriented(a,b,c)))
+    if(a===undefined||b===undefined||c===undefined||mates.delete(oriented(a,b,c)))continue
+    // An outer face one triangle wide can have all its corners on the rim.
+    // It belongs to the skin, so the cliff has no opposite face for it.
+    const x=[a,b,c].map(v=>[0,1,2].map(d=>q[3*v+d]))
+    const longest=Math.max(...x.map((v,j)=>Math.hypot(...v.map((n,d)=>n-x[(j+1)%3][d]))))
+    assert.ok(longest<cliff.cellSize*1.75,'unmatched face is only a rim ear')
+    ears++
   }
+  assert.ok(ears<=2,'almost every internal face has its opposite')
   assert.equal(mates.size,0)
   assert.ok(count>(game?70:800))
   console.log('PASS '+profile+' '+lod+' fracture with '+pairs.size+' exact vertex pairs, '+count+' opposing faces and a supported second slab')

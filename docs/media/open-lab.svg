@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="66" viewBox="0 0 328 66" role="img" aria-labelledby="label">
+  <title id="label">Open the live lab</title>
+  <defs>
+    <linearGradient id="slate" x2="0" y2="1"><stop stop-color="#3a4448"/><stop offset="1" stop-color="#151b1d"/></linearGradient>
+    <linearGradient id="hot" x2="0" y2="1"><stop stop-color="#5a6468"/><stop offset=".45" stop-color="#6d3a26"/><stop offset="1" stop-color="#ff7a2a"/></linearGradient>
+  </defs>
+  <path d="M10 1.500H318L326.500 12V54L318 64.500H10L1.500 54V12Z" fill="url(#slate)" stroke="#ff9a4d" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="url(#hot)" stroke="#12171a" stroke-width="1.400" stroke-linejoin="round">
+    <path d="M17 33l5-3 5 3V56H17Z"/><path d="M27 21l5-3 5 3V56H27Z"/><path d="M37 11l5-3 5 3V56H37Z"/><path d="M47 25l5-3 5 3V56H47Z"/><path d="M57 38l5-3 5 3V56H57Z"/>
+  </g>
+  <g fill="#98a3a6"><path d="M17 33l5-3 5 3-5 3Z"/><path d="M27 21l5-3 5 3-5 3Z"/><path d="M37 11l5-3 5 3-5 3Z"/><path d="M47 25l5-3 5 3-5 3Z"/><path d="M57 38l5-3 5 3-5 3Z"/></g>
+  <text x="181" y="41" fill="#fff6e8" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="bold" text-anchor="middle">Open the live lab</text>
+  <path d="m291 41 14-14m-13 0h13v13" stroke="#ff9a4d" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

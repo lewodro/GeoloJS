@@ -48,12 +48,22 @@ test('seeds repeat and differ',()=>{
   assert.notDeepEqual(make().positions,make({seed:7}).positions)
 })
 
+test('wider joints give longer slabs',()=>{
+  // Neighbouring columns stand out alike more often.
+  const steps=joint=>{
+    const {positions:p}=make({joint,rough:.5,seed:5});let sum=0
+    for(let i=0;i<p.length;i+=18)sum+=Math.hypot(p[i+3]-p[i],p[i+5]-p[i+2])
+    return sum
+  }
+  assert.ok(steps(4)<steps(1))
+})
+
 test('a closed ring of points and many seeds stay finite',()=>{
   for(let seed=0;seed<60;seed++)assert.ok(slateFace({path:[[0,0],[2,0],[2,2],[0,2]],top:.4+seed%5,out:.1+seed%3,seed,lod:'far',sheer:seed%2===0}).triangles>0)
 })
 
 test('invalid input is refused',()=>{
-  for(const o of [{path:[[0,0]]},{path:[[0,0],[0,0]]},{path:null},{lod:'huge'},{dip:[1,0,0]},{rough:2},{plate:0},{step:-1},{seed:NaN},{top:'high'},{top:()=>NaN}])
+  for(const o of [{path:[[0,0]]},{path:[[0,0],[0,0]]},{path:null},{lod:'huge'},{dip:[1,0,0]},{rough:2},{plate:0},{joint:0},{step:-1},{seed:NaN},{top:'high'},{top:()=>NaN}])
     assert.throws(()=>make(o),RangeError,JSON.stringify(o))
 })
 

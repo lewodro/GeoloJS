@@ -63,6 +63,7 @@ scene.add(mesh(face))
 
 - `foot`, `top` and `out` are metres or functions of the distance `s` along the path. `out` tells how far the rock stands out at the foot. It leans back towards the top. `sheer: true` keeps it steep.
 - `dip` is the upward normal of the bedding. Use the same value for all faces of a site, so the beds run through.
+- `rough` is how unevenly the plates break off, `joint` scales the distance between the joints across them. `rough: .2, joint: 3` gives long, smooth slabs worn by feet and water.
 - `lod` sets the column width and plate thickness: 0.16 and 0.13 m near, 0.3 and 0.24 m mid, 0.6 and 0.48 m far. `step` and `plate` override them.
 - The tiers share their beds, colours and mean outline. Single plates and peaks differ, so switch tiers at a distance.
 - `ledges` and `cracks` list places with a `position` and an outward `normal`, for ferns, grass and moss.

@@ -157,7 +157,7 @@ export interface SlateSpot {position:XYZ; normal:XYZ}
 export interface SlateOptions {
   /** XZ points. The open side lies to the right of the path seen from above. */
   path:[number,number][]; foot?:AlongPath; top?:AlongPath; out?:number|((s:number)=>number)
-  sheer?:boolean; dip?:XYZ; rough?:number; lod?:Tier; step?:number; plate?:number; seed?:number; id?:string
+  sheer?:boolean; dip?:XYZ; rough?:number; joint?:number; lod?:Tier; step?:number; plate?:number; seed?:number; id?:string
 }
 export interface SlateFace {
   id:string; lod:Tier; seed:number; positions:Float32Array; normals:Float32Array; colors:Float32Array; indices:Uint32Array

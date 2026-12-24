@@ -17,13 +17,13 @@ return { h1, noise };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };
 
 // How far the end of plate k stands out at place w along the bed, 0 to 1: bundles of plates share their depth, joints cut single ones
-const reach = (h1, noise, k, w) => {
-  const cell = Math.floor(w / (0.35 + h1(k, 2) * 1.1) + h1(k, 3) * 7);
-  return 0.62 * noise(k * 0.27 + 40, Math.floor(w / 0.9 + h1(Math.floor(k / 5), 8) * 3) * 0.7 + w * 0.12) + 0.38 * h1(k, cell, 4);
+const reach = (h1, noise, k, w, joint) => {
+  const cell = Math.floor(w / ((0.35 + h1(k, 2) * 1.1) * joint) + h1(k, 3) * 7);
+  return 0.62 * noise(k * 0.27 + 40, Math.floor(w / (0.9 * joint) + h1(Math.floor(k / 5), 8) * 3) * 0.7 + (w / joint) * 0.12) + 0.38 * h1(k, cell, 4);
 };
 
 // Works in plan axes: x and y on the ground, z up. The open side lies to the right of the path.
-function build({ path, foot, top, out, sheer, grid, thick, beds, rough, seed }) {
+function build({ path, foot, top, out, sheer, grid, thick, beds, rough, joint, seed }) {
   const { h1, noise } = randomness(seed);
   const N = unit(beds), strike = unit([N[1], -N[0], 0.001]), at = [0];
   for (let i = 1; i < path.length; i++) at.push(at[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
@@ -46,7 +46,7 @@ function build({ path, foot, top, out, sheer, grid, thick, beds, rough, seed }) 
   const k0 = Math.floor(low / T) - 1, k1 = Math.ceil(high / T) + 1, back = [0, 0.18, 0.45, 0.85, 1.35], ledges = [], cracks = [], pos = [];
   const point = (c, z, k, tip) => {
     const t = (z - c.z0) / (c.z1 - c.z0), lean = c.out * (sheer ? 1 - 0.3 * t * t : 1 - 0.62 * t ** 1.5), w = c.x * dip[0] + c.y * dip[1] + z * dip[2] + 0.6 * (c.x * strike[0] + c.y * strike[1]);
-    const d = lean + (reach(h1, noise, k, w) - 0.5 + tip * 0.14) * rough * 1.5 * c.end; return [c.x + c.n[0] * d, c.y + c.n[1] * d, z, d];
+    const d = lean + (reach(h1, noise, k, w, joint) - 0.5 + tip * 0.14) * rough * 1.5 * c.end; return [c.x + c.n[0] * d, c.y + c.n[1] * d, z, d];
   };
   const net = columns.map((c, i) => {
     const line = [], cut = (k) => Math.max(c.z0, Math.min(c.z1, (plane(k) - c.b) / N[2]));
@@ -84,7 +84,7 @@ const TINTS = [[0.150, 0.150, 0.158], [0.160, 0.132, 0.140], [0.185, 0.160, 0.12
 
 // path runs in XZ, the open side lies to its right seen from above. foot and top are heights, out is how far the rock
 // stands out from the path. Each may be a number or a function of the distance s along the path; foot and top also get x and z.
-export function slateFace({ path, foot = 0, top = 2, out = 0.8, sheer = false, dip = [0.35, 0.86, 0.25], rough = 0.4, lod = 'near', step, plate, seed = 42, id = 'slate' } = {}) {
+export function slateFace({ path, foot = 0, top = 2, out = 0.8, sheer = false, dip = [0.35, 0.86, 0.25], rough = 0.4, joint = 1, lod = 'near', step, plate, seed = 42, id = 'slate' } = {}) {
   if (!Array.isArray(path) || path.length < 2 || !path.every((p) => p?.length === 2 && p.every(Number.isFinite))) throw new RangeError('A slate face needs a path of XZ points');
   if (path.some((p, i) => i && Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) < 1e-6)) throw new RangeError('Repeated point in the path');
   if (!TIERS.includes(lod)) throw new RangeError('Unknown tier ' + lod);
@@ -92,10 +92,10 @@ export function slateFace({ path, foot = 0, top = 2, out = 0.8, sheer = false, d
   if (dip?.length !== 3 || !dip.every(Number.isFinite) || !(dip[1] / Math.hypot(...dip) >= 0.2)) throw new RangeError('dip is the upward normal of the bedding');
   if (!(rough >= 0 && rough <= 1) || !Number.isFinite(seed)) throw new RangeError('Invalid roughness or seed');
   const grid = step ?? DETAIL[lod][0], thick = plate ?? DETAIL[lod][1];
-  if (!(grid > 0) || !(thick > 0)) throw new RangeError('step and plate are positive');
+  if (!(grid > 0) || !(thick > 0) || !(joint > 0)) throw new RangeError('step, plate and joint are positive');
   const f = call(foot, 'foot'), t = call(top, 'top'), o = call(out, 'out');
   const raw = build({
-    path: path.map(([x, z]) => [x, -z]), sheer, grid, thick, rough, seed, beds: [dip[0], -dip[2], dip[1]],
+    path: path.map(([x, z]) => [x, -z]), sheer, grid, thick, rough, joint, seed, beds: [dip[0], -dip[2], dip[1]],
     foot: (s, x, y, n) => f(s, x, -y, [n[0], -n[1]]), top: (s, x, y) => t(s, x, -y), out: o,
   });
   const n = raw.pos.length, positions = new Float32Array(n), normals = new Float32Array(n), colors = new Float32Array(n);

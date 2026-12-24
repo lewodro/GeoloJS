@@ -1,6 +1,6 @@
 # GeoloJS guide
 
-[Strange formations](#strange-formations) · [One plan, three resolutions](#one-plan-three-resolutions) · [Gohrisch weathering](#gohrisch-weathering) · [A matching break](#a-matching-break) · [Closed rock and game rendering](#closed-rock-and-game-rendering) · [Ground and contacts](#ground-and-contacts) · [Streams and moisture](#streams-and-moisture) · [Road interface](#road-interface) · [Three.js and workers](#threejs-and-workers) · [Reproducible checks](#reproducible-checks)
+[Strange formations](#strange-formations) · [Slate along a line](#slate-along-a-line) · [One plan, three resolutions](#one-plan-three-resolutions) · [Gohrisch weathering](#gohrisch-weathering) · [A matching break](#a-matching-break) · [Closed rock and game rendering](#closed-rock-and-game-rendering) · [Ground and contacts](#ground-and-contacts) · [Streams and moisture](#streams-and-moisture) · [Road interface](#road-interface) · [Three.js and workers](#threejs-and-workers) · [Reproducible checks](#reproducible-checks)
 
 ## Strange formations
 
@@ -44,6 +44,31 @@ The counts are for seed 42. Fast cooling makes more and slimmer columns and can 
 - `formations` lists the kinds, forms, default sizes and process values. `processOf(kind, form)` names the control. `columnWidth(cooling)` gives the mean column width in metres.
 - Formations stand in the ground by `root` metres, 0.7 by default. Concretions lie loose and settle like other stones. Set `loose` to choose.
 - `kind: 'drum'` on a piece makes a broken column segment. Set `pigment: [r, g, b]` on a piece to tint talus like its parent formation.
+
+## Slate along a line
+
+```js
+import { slateFace } from 'geolojs'
+import { mesh } from 'geolojs/three'
+
+const face = slateFace({
+  path: [[0, 0], [5, .4], [9, -1]], // XZ, the open side lies to the right seen from above
+  foot: (s, x, z) => ground(x, z), top: s => 2.4 + .3 * Math.sin(s),
+  out: .9, dip: [.35, .86, .25], lod: 'near', seed: 42
+})
+scene.add(mesh(face))
+```
+
+`slateFace` builds a slate or schist face below a wall, beside a road or on a slope: tilted plates broken off at different depths, joints across them and a ragged top.
+
+- `foot`, `top` and `out` are metres or functions of the distance `s` along the path. `out` tells how far the rock stands out at the foot. It leans back towards the top. `sheer: true` keeps it steep.
+- `dip` is the upward normal of the bedding. Use the same value for all faces of a site, so the beds run through.
+- `lod` sets the column width and plate thickness: 0.16 and 0.13 m near, 0.3 and 0.24 m mid, 0.6 and 0.48 m far. `step` and `plate` override them.
+- The tiers share their beds, colours and mean outline. Single plates and peaks differ, so switch tiers at a distance.
+- `ledges` and `cracks` list places with a `position` and an outward `normal`, for ferns, grass and moss.
+- The surface is open at the back and below. Let it meet a wall or the ground there. It has no collider and does not go through `compile`.
+
+The six metre long and three metre high face of the tests with the default seed has 3,476, 1,120 and 328 triangles.
 
 ## One plan, three resolutions
 

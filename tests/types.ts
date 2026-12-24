@@ -1,4 +1,4 @@
-import { compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, type Input, type Patch } from 'geolojs'
+import { compile, Corridor, outcrop, visibleIndices, elbeBed, sandstonePores, formation, formations, processOf, waterDistance, heightAt, slateFace, type Input, type Patch } from 'geolojs'
 import { mesh,gravelTexture,gravelCoverage,gravelMaps } from 'geolojs/three'
 import { stoneMaterial, weatherTexture, laminaTexture, sandstonePoreTexture } from 'geolojs/webgpu'
 import { GeologyWorker } from 'geolojs/client'
@@ -37,3 +37,6 @@ const site=compile({terrain:patch,water:{line:[[0,1,0],[w,.4,d]],up:[0,1,0]},for
 site.objects[0].colliders?.map(c=>c.footprint.length*(c.top-c.bottom))
 const damp:Float32Array=waterDistance(tower.positions,{line:[[0,0,0]]})
 stoneMaterial('basalt',{waterDistance:damp.length>0,waterStage:.1})
+const slate=slateFace({path:[[0,0],[4,1]],top:s=>2+.2*s,out:.9,lod:'mid'})
+slate.ledges.map(l=>l.position[1])
+mesh(slate)

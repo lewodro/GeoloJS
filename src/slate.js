@@ -56,7 +56,7 @@ function build({ path, foot, top, out, sheer, grid, thick, beds, rough, joint, s
       if (e >= c.z1 && !top) top = r;
       if (e - a > 0.06 && a > c.z0 + 0.2 && i % 2) cracks.push([...point(c, a, k, 0).slice(0, 3), c.n, i]);
     }
-    const shelf = back.map((o, j) => { const d = (top ?? line.at(-1))[3] - o, z = c.z1 - (j ? 0.02 + 0.05 * j ** 1.6 - noise(c.x * 2 + j, c.y * 2) * 0.16 : 0.05); return [c.x + c.n[0] * d, c.y + c.n[1] * d, z]; });
+    const shelf = back.map((o, j) => { const d = (top ?? line.at(-1))[3] - o, z = c.z1 - (j ? 0.02 + 0.05 * j ** 1.6 - noise(c.x * 2 + j, c.y * 2) * 0.16 : 0); return [c.x + c.n[0] * d, c.y + c.n[1] * d, z]; });
     ledges.push([...shelf[1], c.n, i], [...shelf[2], c.n, i]);
     return [line, shelf];
   });

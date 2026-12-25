@@ -48,6 +48,17 @@ test('seeds repeat and differ',()=>{
   assert.notDeepEqual(make().positions,make({seed:7}).positions)
 })
 
+test('the top shelf joins the face, so the open edges lie at the back, the foot and the ends',()=>{
+  const {positions:p}=make(),key=i=>[p[i],p[i+1],p[i+2]].map(v=>v.toFixed(4)).join(),id=new Map(),w=[]
+  for(let i=0;i<p.length;i+=3){const k=key(i);if(!id.has(k))id.set(k,id.size);w.push(id.get(k))}
+  const links=new Map(),seen=new Set([0]),stack=[0]
+  for(let t=0;t<p.length/3;t+=3)for(const [a,b] of [[0,1],[1,2],[2,0]]){
+    const u=w[t+a],v=w[t+b];if(!links.has(u))links.set(u,new Set());if(!links.has(v))links.set(v,new Set());links.get(u).add(v);links.get(v).add(u)
+  }
+  while(stack.length)for(const v of links.get(stack.pop()))if(!seen.has(v)){seen.add(v);stack.push(v)}
+  assert.equal(seen.size,links.size,'the shelf is attached to the face')
+})
+
 test('wider joints give longer slabs',()=>{
   // Neighbouring columns stand out alike more often.
   const steps=joint=>{

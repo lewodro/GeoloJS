@@ -1,4 +1,4 @@
-export type Rock = 'sandstone' | 'gohrisch' | 'limestone' | 'granite' | 'basalt' | 'concretion' | 'badland' | 'karst'
+export type Rock = 'sandstone' | 'gohrisch' | 'limestone' | 'granite' | 'basalt' | 'concretion' | 'badland' | 'karst' | 'tufa'
 export type Kind = 'field' | 'chip' | 'talus' | 'menhir' | 'capstone' | 'boulder' | 'slab' | 'pebble' | 'drum'
 export type Tier = 'near' | 'mid' | 'far'
 export type XZ = [number, number]
@@ -61,8 +61,8 @@ export interface Input extends Geology {
   formations?:PlacedFormation[]; water?:Water
   terrain?:Terrain; exclude?:XZ[][]; pieces?:Stone[]; sections?:Section[]; cliff?:Cliff; linings?:Lining[]
 }
-export type FormationKind='basalt'|'concretion'|'hoodoo'|'tsingy'
-export type FormationForm='organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'
+export type FormationKind='basalt'|'concretion'|'hoodoo'|'tsingy'|'tufa'
+export type FormationForm='organ'|'rosette'|'causeway'|'whole'|'split'|'trovant'|'spires'|'goblins'|'chimneys'|'mushroom'|'corridor'|'maze'|'blade'|'lump'|'pillar'|'ledge'
 export interface FormationOptions {
   kind?:FormationKind; form?:FormationForm; seed?:number; id?:string; lod?:Tier; size?:XYZ
   /** Metres of closed rock below the ground. */
@@ -70,6 +70,8 @@ export interface FormationOptions {
   /** Basalt: 0 is a slow lava lake with stout columns, 1 is a chilled flow. */
   cooling?:number
   bend?:number
+  /** Tufa: 0 is dense, 1 is full of caves and pits. */
+  porosity?:number
   /** Concretion: opening of the shrinkage cracks. */
   shrinkage?:number
   /** Trovant: number of merged cementation centres. */

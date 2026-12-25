@@ -100,7 +100,7 @@ export function stoneMaterial(rock,{
       faceScan?albedo.mul(vec3(4.77,8.48,11.67)).add(vec3(.396,.476,.58)).clamp(.32,2.12):rock==='sandstone'?
       mix(vec3(albedo.r.mul(1.25).add(.43)),albedo.mul(1.82).add(.36),.37):
       rock==='granite'?albedo.mul(1.61).add(.37):rock==='basalt'?vec3(albedo.g.mul(.9).add(.62)):
-      rock==='concretion'||rock==='badland'||rock==='karst'?vec3(albedo.g.mul(1.24).add(.49)):albedo.mul(2.18).add(.17)
+      rock==='concretion'||rock==='badland'||rock==='karst'||rock==='tufa'?vec3(albedo.g.mul(1.24).add(.49)):albedo.mul(2.18).add(.17)
     color=color.mul(modulation)
   }
   const visibility=occlusion?attribute('visibility','float'):float(1)

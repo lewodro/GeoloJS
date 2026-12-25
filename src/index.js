@@ -82,7 +82,7 @@ export function compile(input={}) {
     if(!groups.has(key)) groups.set(key,[])
     groups.get(key).push(part)
   }
-  // Formations stand in bedrock by default. Concretions lie loose, and the
+  // Formations stand in bedrock by default. Concretions and tufa lie loose, and the
   // contact solver seats them like any other stone.
   for(const spec of input.formations??[]) {
     const {id,x=0,z=0,yaw=0,embed=0}=spec
@@ -92,7 +92,7 @@ export function compile(input={}) {
     const raw=formation({...spec,seed:spec.seed??seed,lod:tiers[Math.max(tiers.indexOf(lod),tiers.indexOf(spec.detailCap))]})
     const p=raw.positions
     let info
-    if(spec.loose??raw.kind==='concretion')info=settle(raw,{...spec,kind:'formation'},terrain,(spec.restOn??[]).map(k=>{
+    if(spec.loose??(raw.kind==='concretion'||raw.kind==='tufa'))info=settle(raw,{...spec,kind:'formation'},terrain,(spec.restOn??[]).map(k=>{
       if(!placed.has(k))throw Error('Missing earlier support '+k)
       return placed.get(k)
     }))

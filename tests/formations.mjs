@@ -8,7 +8,7 @@ const forms=Object.entries(formations).flatMap(([kind,t])=>Object.keys(t.forms).
 const closed=a=>a.boundaryEdges+a.windingConflicts+a.degenerateTriangles===0&&a.signedVolume>0
 
 test('every form is closed, bounded and lighter at distance',()=>{
-  assert.equal(forms.length,13)
+  assert.equal(forms.length,16)
   for(const [kind,form] of forms) {
     let last=Infinity,box
     for(const lod of tiers) {
@@ -113,6 +113,18 @@ test('formations compile with colliders, contacts and one draw per rock',()=>{
   }
   assert.throws(()=>compile({formations:[{id:'x'},{id:'x'}]}),/duplicate/)
   assert.throws(()=>compile({formations:[{}]}),/Missing/)
+})
+
+test('tufa opens with its porosity, keeps its size and lies loose',()=>{
+  for(const form of ['lump','pillar','ledge'])for(const seed of [1,42,73]) {
+    const make=porosity=>formation({kind:'tufa',form,seed,porosity,lod:'mid'}),dense=make(0),porous=make(1)
+    for(let k=0;k<3;k++)for(const s of [dense,porous])assert.ok(Math.abs(s.bounds.max[k]-s.bounds.min[k]-s.size[k])<1e-5)
+    // Pores darken the stone and roughen its skin.
+    const dark=s=>s.pigment.filter(v=>v<.6).length
+    assert.ok(dark(porous)>dark(dense)*2+20,form+' '+seed)
+  }
+  const {objects:[stone]}=compile({formations:[{kind:'tufa',form:'lump',id:'a'}]})
+  assert.ok(stone.collision.min[1]<.02&&stone.collision.min[1]>-.4,'rests on the ground')
 })
 
 test('drums are closed and centred',()=>{

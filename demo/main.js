@@ -221,7 +221,7 @@ async function packSurface(normal,scalar,channel,anisotropy) {
   return tex
 }
 function loadMaps(rock) {
-  const source={gohrisch:'sandstone',basalt:'granite',concretion:'limestone',badland:'limestone',karst:'limestone'}[rock]??rock
+  const source={gohrisch:'sandstone',basalt:'granite',concretion:'limestone',badland:'limestone',karst:'limestone',tufa:'limestone'}[rock]??rock
   const files=scans&&source==='sandstone'?['diff','nor_gl','rough'].map(type=>'rock_face_'+type+'_1k.jpg'):
     ['albedo','normal-opengl','roughness'].map(type=>source+'-'+type+'.webp')
   if(rock==='gohrisch')sandstoneRelief??=sandstonePoreTexture(768)
@@ -254,7 +254,7 @@ async function material(rock) {
     if(rock==='sandstone')laminae??=laminaTexture()
     return stoneMaterial(rock,{strength:cabinet?{basalt:.4,karst:.35}[rock]??.55:.87,map,normalRoughness,weather,erosion,waterline,
       tile:scans&&sandstone?2.38:undefined,faceScan:scans&&sandstone,
-      moss:cabinet?({basalt:.52,karst:.3,concretion:.5}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
+      moss:cabinet?({basalt:.52,karst:.3,concretion:.5,tufa:.4}[rock]??0):wild?(rock==='gohrisch'?.52:.94):occlusion?0:.32,debug:params.get('debug'),occlusion,sourceCoordinates,
       joints:occlusion&&!cabinet&&(formation==='wall'||rock==='gohrisch'),formation,laminae:rock==='sandstone'?laminae:null})
   })())
   return materials.get(key)

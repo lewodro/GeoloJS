@@ -35,6 +35,7 @@ i{border-radius:100%;width:18px;height:18px;border:1px solid #fff6;background-si
 [data-kind] i{background-image:none}
 [data-kind=basalt] i{background:linear-gradient(90deg,#2d3136 30%,#4a5057 30% 62%,#212428 62%)}
 [data-kind=concretion] i{background:radial-gradient(circle,#e8c377 18%,#6c5a45 24% 58%,#a29a8b 62%)}
+[data-kind=tufa] i{background:radial-gradient(circle at 30% 35%,#4f4737 12%,transparent 15%),radial-gradient(circle at 66% 60%,#4f4737 16%,transparent 19%),#a89c80}
 [data-kind=hoodoo] i{background:linear-gradient(#ead9c6 25%,#c4764c 25% 48%,#efe4d6 48% 62%,#b0603b 62%)}
 [data-kind=tsingy] i{background:repeating-linear-gradient(90deg,#8f9494 0 4px,#4d5253 4px 6px)}
 .palette[hidden]{display:none}

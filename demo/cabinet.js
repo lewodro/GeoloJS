@@ -25,6 +25,11 @@ export const cases={
     corridor:{label:'Corridor',title:'Tsingy corridor',place:'after Bemaraha, Madagascar',note:'Rain flutes the blades and widens their joints. The passage stays 1.1 m wide.',eye:[-7.6,3.7,9.2],aim:[0,1.8,0]},
     maze:{label:'Maze',title:'Stone forest',place:'after Bemaraha, Madagascar',note:'Water follows the joint network and isolates one limestone blade after another.',eye:[-4.6,3,10.4],aim:[0,1.9,0]},
     blade:{label:'Single blades',title:'Limestone blades',place:'after the Mulu Pinnacles, Borneo',note:'Single blades for your own layouts. Crests stay blunt for game meshes.',eye:[-2.4,1.7,8.6],aim:[0,1.55,0]}
+  }},
+  tufa:{name:'Tufa',process:'Porosity',ends:['Dense','Porous'],forms:{
+    lump:{label:'Boulders',title:'Tufa boulders',place:'as built into garden cascades',note:'Spring water coated moss and roots with lime. The plants rotted and left the holes.',eye:[-2.5,1.6,6],aim:[0,.5,0]},
+    pillar:{label:'Pillars',title:'Tufa pillars',place:'as built into garden grottoes',note:'Upright pieces with a ragged top frame a spring or a basin.',eye:[-2.7,1.6,6.4],aim:[0,.8,0]},
+    ledge:{label:'Ledges',title:'Dripping ledges',place:'as built into garden cascades',note:'Water ran over the edge and grew drip stones on the underside.',eye:[-2.5,.95,5.6],aim:[0,.6,0]}
   }}
 }
 
@@ -51,6 +56,16 @@ export function cabinetPlan({kind,variant:form,lod,seed,process}) {
     ]:[['a',-.2,0,2.3,form,.3],['b',2.25,-.55,1.5,form,1.4],['c',-2.5,-.4,1.35,form,2.2],['d',1.05,1.3,.72,form,.7],['e',-1.55,1.35,.54,form,2.9],['f',.6,-2,1.7,form,1.9]]
     for(const [id,x,z,d,shape,yaw,tilt=0] of spots)list.push({...base,form:shape,id,x,z,yaw,tilt,
       size:split?[d,d*.95,d]:[d,d*.76,d*.87],embed:d*(id==='sunk'?.55:.13),age:.8,detailCap:d<.8?'mid':undefined})
+  }else if(kind==='tufa') {
+    const [w,h,d]=formations.tufa.forms[form]
+    const spots=form==='pillar'?[['a',-.55,0,1],['b',.42,.12,.82],['c',-1.5,-.25,.7],['d',1.35,-.3,.92],['e',2.1,.3,.5]]:
+      form==='lump'?[['a',-.35,0,1.05],['b',1.15,-.35,.8],['c',-1.7,-.4,.85],['d',.6,1,.4],['e',-1.1,1.05,.5],['f',2.2,.4,.5]]:[]
+    for(const [id,x,z,s] of spots)list.push({...base,id,x,z,yaw:(r()-.5)*2.6,size:[w*s,h*s,d*s],embed:h*s*.1,loose:form!=='pillar',detailCap:s<.6?'mid':undefined})
+    if(form==='ledge')for(const [k,[x,z]] of [[-.95,-.1],[.95,.05]].entries()) {
+      // Each plate rests on a block.
+      list.push({...base,form:'lump',id:'foot-'+k,x,z,yaw:k*2,size:[1.55,.62,1.05],embed:.08})
+      list.push({...base,id:'plate-'+k,x,z:z+.18,yaw:.2-k*.35,size:[w,h,d],restOn:['foot-'+k]})
+    }
   }else if(form==='blade') {
     for(const [k,[x,z,h]] of [[-.2,0,3.4],[1.35,-.5,2.7],[-1.75,-.3,2.4],[2.75,.2,1.7],[-3.05,.5,1.35],[.65,1.2,1.05]].entries())
       list.push({...base,id:'blade-'+k,x,z,yaw:(r()-.5)*.8,size:[1.5*(.5+h/6.8),h,.9*(.5+h/6.8)]})
@@ -65,8 +80,8 @@ export function cabinetPlan({kind,variant:form,lod,seed,process}) {
       pieces.push({id:'drum-'+k,kind:'drum',rock,x,z,yaw:r()*3.1,tilt:(r()-.5)*.3,size:[d*(.9+1.6*r()),d,d*.96],embed:d*.2,age:.5+.4*r(),detailCap:k>7?'mid':undefined})
     }
   }
-  const apron={basalt:[3.9,1.9],concretion:[3.3,1.5],hoodoo:[3.6,1.9],tsingy:[4,2.9]}[kind]
-  const count={basalt:120,concretion:46,hoodoo:88,tsingy:64}[kind]
+  const apron={basalt:[3.9,1.9],concretion:[3.3,1.5],hoodoo:[3.6,1.9],tsingy:[4,2.9],tufa:[2.8,1.2]}[kind]
+  const count={basalt:120,concretion:46,hoodoo:88,tsingy:64,tufa:40}[kind]
   for(const [k,s] of scatter({id:'talus',area:[[-apron[0],apron[1]*.55],[apron[0],apron[1]*.55],[apron[0]*1.1,apron[1]+1.7],[-apron[0]*1.1,apron[1]+1.7]],count,
     kind:kind==='concretion'?'pebble':'talus',diameter:[.05,kind==='hoodoo'?.34:.27],settings:{age:.5,weathering:.3,transport:kind==='concretion'?.8:0}},{seed,rock,terrain:ground}).entries())
     if(!pieces.some(p=>Math.hypot(p.x-s.x,p.z-s.z)<.35))pieces.push({...s,rock,pigment:kind==='hoodoo'?{spires:[[1.12,.78,.58],[1.4,1.3,1.15]],goblins:[[.88,.52,.38]],chimneys:[[1.4,1.4,1.42],[.6,.62,.66]],mushroom:[[1.6,1.85,2.1]]}[form].at(k%2&&-1):undefined,embed:s.size[1]*.3,detailCap:k%4?'far':'mid'})
@@ -120,7 +135,7 @@ export function cabinetStage(plan,{kind,variant},weather) {
   for(let k=0;k<pole.attributes.position.count;k++)c.push(1,1,1)
   pole.setAttribute('color',new T.Float32BufferAttribute(c,3))
   const bands=new T.MeshStandardNodeMaterial({roughness:.6})
-  const [x,z]={basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1]}[kind]
+  const [x,z]={basalt:[4.75,1.55],concretion:[3.05,-1.4],hoodoo:[4.3,1.5],tsingy:[4.95,1],tufa:[2.9,-.9]}[kind]
   const y=heightAt(g,x,z)
   bands.colorNode=mix(vec3(.72,.7,.65),vec3(.52,.05,.025),positionWorld.y.sub(y).div(.4).fract().step(.5))
   const staff=new T.Mesh(pole,bands)

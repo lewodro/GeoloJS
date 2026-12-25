@@ -35,5 +35,5 @@ process.exit(0)
 
 async function cabinetCases() {
   // The list mirrors demo/cabinet.js, which needs a browser to import.
-  return {cases:{basalt:['organ','rosette','causeway'],concretion:['split','trovant'],hoodoo:['spires','goblins','chimneys','mushroom'],tsingy:['corridor','maze','blade']}}
+  return {cases:{basalt:['organ','rosette','causeway'],concretion:['split','trovant'],hoodoo:['spires','goblins','chimneys','mushroom'],tsingy:['corridor','maze','blade'],tufa:['lump','pillar','ledge']}}
 }

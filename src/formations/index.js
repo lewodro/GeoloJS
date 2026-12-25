@@ -3,6 +3,7 @@ import {Shell,TIERS} from './shell.js'
 import {basalt,drum,columnWidth} from './basalt.js'
 import {concretion} from './concretion.js'
 import {hoodoo} from './hoodoo.js'
+import {tufa} from './tufa.js'
 import {tsingy,crest} from './tsingy.js'
 export {columnWidth}
 export {crest as tsingyCrest}
@@ -19,7 +20,9 @@ export const formations={
   hoodoo:{rock:'badland',process:'erosion',value:.55,build:hoodoo,
     forms:{spires:[7.2,6,3.6],goblins:[7.4,3,4.6],chimneys:[7.6,6,4.6],mushroom:[4.4,3.6,4.4]}},
   tsingy:{rock:'karst',process:'rain',value:.6,build:tsingy,
-    forms:{corridor:[8.6,4.8,6.4],maze:[7.6,4.4,5],blade:[1.5,3.4,.9]}}
+    forms:{corridor:[8.6,4.8,6.4],maze:[7.6,4.4,5],blade:[1.5,3.4,.9]}},
+  tufa:{rock:'tufa',process:'porosity',value:.5,build:tufa,
+    forms:{lump:[1.3,.95,1.1],pillar:[.7,1.7,.65],ledge:[1.8,.42,1.2]}}
 }
 
 export function formation({kind='basalt',form,seed=42,id='formation',lod='near',size,root=.7,bend=.5,count,...rest}={}) {

@@ -36,13 +36,17 @@ const blade = formation({ kind: 'tsingy', form: 'blade', lod: 'near' })
 | `tsingy` / karst | `corridor` | `rain` | 16,848 / 5,616 / 1,152 |
 | | `maze` | | 14,400 / 4,800 / 992 |
 | | `blade` | | 648 / 216 / 192 |
+| `tufa` / tufa | `lump` | `porosity` | 20,480 / 5,120 / 1,280 |
+| | `pillar` | | 20,480 / 5,120 / 1,280 |
+| | `ledge` | | 20,480 / 5,120 / 1,280 |
 
 The counts are for seed 42. Fast cooling makes more and slimmer columns and can double the basalt counts.
 
 - A formation is a set of closed bodies in one buffer. `parts` gives the index and vertex range of each column, tower or blade. Parts overlap where rock meets rock. There is no lattice behind these shapes, so edges stay crisp at low counts.
 - `compile` returns `colliders`, one convex prism per part with an XZ `footprint`, `bottom` and `top`. The prisms leave the tsingy passage free for a body of 0.3 m radius. They enclose undercuts, so use the mesh where a player should stand below a mushroom cap.
 - `formations` lists the kinds, forms, default sizes and process values. `processOf(kind, form)` names the control. `columnWidth(cooling)` gives the mean column width in metres.
-- Formations stand in the ground by `root` metres, 0.7 by default. Concretions lie loose and settle like other stones. Set `loose` to choose.
+- Formations stand in the ground by `root` metres, 0.7 by default. Concretions and tufa lie loose and settle like other stones. Set `loose` to choose.
+- Tufa is made for cascades and grottoes. `ledge` is a plate with drip stones below: give it `restOn` to lay it across other pieces. For upright pillars set `loose: false` and an `embed`. The pores darken the vertex colours, and the finest ones are drawn only at `near`.
 - `kind: 'drum'` on a piece makes a broken column segment. Set `pigment: [r, g, b]` on a piece to tint talus like its parent formation.
 
 ## Slate along a line

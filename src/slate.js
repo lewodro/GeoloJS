@@ -92,7 +92,7 @@ export function slateFace({ path, foot = 0, top = 2, out = 0.8, sheer = false, d
   if (dip?.length !== 3 || !dip.every(Number.isFinite) || !(dip[1] / Math.hypot(...dip) >= 0.2)) throw new RangeError('dip is the upward normal of the bedding');
   if (!(rough >= 0 && rough <= 1) || !Number.isFinite(seed)) throw new RangeError('Invalid roughness or seed');
   const grid = step ?? DETAIL[lod][0], thick = plate ?? DETAIL[lod][1];
-  if (!(grid > 0) || !(thick > 0) || !(joint > 0)) throw new RangeError('step, plate and joint are positive');
+  if (![grid, thick, joint].every((v) => Number.isFinite(v) && v > 0)) throw new RangeError('step, plate and joint must be finite and positive');
   const f = call(foot, 'foot'), t = call(top, 'top'), o = call(out, 'out');
   const raw = build({
     path: path.map(([x, z]) => [x, -z]), sheer, grid, thick, rough, joint, seed, beds: [dip[0], -dip[2], dip[1]],

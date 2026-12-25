@@ -69,6 +69,12 @@ test('wider joints give longer slabs',()=>{
   assert.ok(steps(4)<steps(1))
 })
 
+test('level beds keep a strike, so their joints still vary along the face',()=>{
+  const a=make({dip:[0,1,0],joint:1}),b=make({dip:[0,1,0],joint:4})
+  assert.notDeepEqual(a.positions,b.positions)
+  assert.ok(a.positions.every(Number.isFinite)&&a.triangles>50)
+})
+
 test('a closed ring of points and many seeds stay finite',()=>{
   for(let seed=0;seed<60;seed++)assert.ok(slateFace({path:[[0,0],[2,0],[2,2],[0,2]],top:.4+seed%5,out:.1+seed%3,seed,lod:'far',sheer:seed%2===0}).triangles>0)
 })

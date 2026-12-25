@@ -25,7 +25,7 @@ const reach = (h1, noise, k, w, joint) => {
 // Works in plan axes: x and y on the ground, z up. The open side lies to the right of the path.
 function build({ path, foot, top, out, sheer, grid, thick, beds, rough, joint, seed }) {
   const { h1, noise } = randomness(seed);
-  const N = unit(beds), strike = unit([N[1], -N[0], 0.001]), at = [0];
+  const N = unit(beds), across = Math.hypot(N[0], N[1]), strike = across > 1e-6 ? [N[1] / across, -N[0] / across, 0] : [1, 0, 0], at = [0];
   for (let i = 1; i < path.length; i++) at.push(at[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
   const L = at.at(-1), m = Math.max(3, Math.round(L / grid)), dir = path.slice(1).map((p, i) => { const l = at[i + 1] - at[i]; return [(p[0] - path[i][0]) / l, (p[1] - path[i][1]) / l]; });
   const columns = [];
